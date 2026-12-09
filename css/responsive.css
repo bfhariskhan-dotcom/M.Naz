@@ -110,11 +110,19 @@
         height: 32px;
     }
     .header-brand-wordmark {
-        font-size: 18px;
-        letter-spacing: 1.6px;
-        gap: 6px;
-        padding-bottom: 0;
+        gap: 2px;
+        padding: 0 2px;
         border-bottom: none;
+    }
+    .header-brand-wordmark .brand-main {
+        font-size: 21px;
+        letter-spacing: 3.2px;
+        padding-left: 3.2px;
+    }
+    .header-brand-wordmark .brand-sub {
+        font-size: 8px;
+        letter-spacing: 4.2px;
+        padding-left: 4.2px;
     }
     .header-top-right {
         gap: 4px;
@@ -210,19 +218,21 @@
     }
     .circle-cat-row {
         flex-direction: column;
-        align-items: flex-start;
-        gap: 14px;
+        align-items: center;
+        gap: 16px;
         padding: 0 14px;
     }
     .circle-cat-heading {
         min-width: auto;
         width: 100%;
         flex-direction: column;
-        align-items: flex-start;
+        align-items: center;
+        text-align: center;
         gap: 10px;
     }
     .circle-cat-heading h2 {
         font-size: 20px;
+        text-align: center;
     }
     .circle-cat-nav {
         width: 34px;
@@ -415,9 +425,17 @@
         height: 28px;
     }
     .header-brand-wordmark {
-        font-size: 16px;
-        letter-spacing: 1.3px;
-        gap: 5px;
+        gap: 2px;
+    }
+    .header-brand-wordmark .brand-main {
+        font-size: 18px;
+        letter-spacing: 2.5px;
+        padding-left: 2.5px;
+    }
+    .header-brand-wordmark .brand-sub {
+        font-size: 7px;
+        letter-spacing: 3.4px;
+        padding-left: 3.4px;
     }
     .header-action-icon {
         width: 28px;

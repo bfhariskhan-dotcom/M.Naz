@@ -2,6 +2,7 @@
    M-NAZ COLLECTION — LIGHT THEME EDITORIAL STOREFRONT (css/style.css)
    Clean white canvas, black two-row header, crisp editorial grids & modals
    ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500;1,600&display=swap');
 
 :root {
     --bg: #FFFFFF;
@@ -216,7 +217,7 @@ textarea:focus-visible {
     background: #000000;
     color: #FFFFFF;
     z-index: 1000;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 1.5px solid rgba(255, 255, 255, 0.24);
 }
 
 .header-top-row {
@@ -237,16 +238,18 @@ textarea:focus-visible {
 }
 
 .header-icon-link {
-    color: rgba(255, 255, 255, 0.92);
+    position: relative;
+    color: rgba(255, 255, 255, 0.94);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.05);
-    transition: opacity 0.2s ease, transform 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.06);
+    cursor: pointer;
+    transition: opacity 0.2s ease, transform 0.2s ease, color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
     flex-shrink: 0;
 }
 .header-icon-link svg {
@@ -256,8 +259,13 @@ textarea:focus-visible {
 }
 .header-icon-link:hover {
     background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(230, 198, 106, 0.65);
     transform: translateY(-1px);
     color: #FFFFFF;
+}
+.header-wishlist-btn.has-items svg {
+    color: #E6C66A;
+    fill: rgba(230, 198, 106, 0.92);
 }
 
 .header-mobile-menu-btn {
@@ -285,33 +293,40 @@ textarea:focus-visible {
 }
 .header-brand-wordmark {
     display: inline-flex;
-    align-items: baseline;
+    flex-direction: column;
+    align-items: center;
     justify-content: center;
-    gap: 8px;
-    font-family: var(--font-display);
-    font-size: 28px;
-    font-weight: 800;
-    letter-spacing: 3.2px;
-    text-transform: uppercase;
+    gap: 3px;
+    font-family: 'Cormorant Garamond', Georgia, serif;
     line-height: 1;
     white-space: nowrap;
-    padding-bottom: 0;
+    padding: 2px 6px;
     border-bottom: none;
-    transition: opacity 0.2s ease;
+    transition: opacity 0.2s ease, transform 0.2s ease;
 }
 .header-brand-wordmark .brand-main {
+    font-family: 'Cormorant Garamond', Georgia, serif;
     color: #FFFFFF;
-    font-weight: 800;
-    letter-spacing: 3.4px;
+    font-size: 31px;
+    font-weight: 700;
+    letter-spacing: 5.5px;
+    padding-left: 5.5px;
+    text-transform: uppercase;
+    line-height: 0.95;
+    text-shadow: 0 1px 12px rgba(230, 198, 106, 0.16);
 }
 .header-brand-wordmark .brand-sub {
+    font-family: 'Cormorant Garamond', Georgia, serif;
     color: #E6C66A;
-    font-weight: 700;
-    font-size: 0.72em;
-    letter-spacing: 3.8px;
+    font-weight: 600;
+    font-size: 10.5px;
+    letter-spacing: 6.2px;
+    padding-left: 6.2px;
+    text-transform: uppercase;
+    line-height: 1;
 }
 .header-logo-link:hover .header-brand-wordmark {
-    opacity: 0.9;
+    opacity: 0.92;
 }
 
 .header-top-right {
@@ -366,7 +381,7 @@ textarea:focus-visible {
 
 /* Header Second Row: Category & Store Navigation */
 .header-nav-row {
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-top: 1.5px solid rgba(255, 255, 255, 0.45);
     background: #0A0A0A;
 }
 .header-nav-inner {
@@ -1003,10 +1018,11 @@ body.admin-body .main-header {
 }
 .circle-cat-heading {
     flex: 0 0 auto;
-    min-width: 185px;
+    min-width: 190px;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    text-align: center;
     gap: 14px;
 }
 .circle-cat-heading h2 {
@@ -1017,11 +1033,14 @@ body.admin-body .main-header {
     text-transform: uppercase;
     color: var(--text-main);
     line-height: 1.18;
+    text-align: center;
 }
 .circle-cat-arrows-row {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 10px;
+    margin: 0 auto;
 }
 .circle-cat-nav {
     position: static;
@@ -1315,6 +1334,41 @@ body.admin-body .main-header {
 .ll-sold-tag {
     background: #111111;
     color: #FFFFFF;
+}
+.ll-quick-wish {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.94);
+    color: #111111;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+    z-index: 3;
+}
+.ll-quick-wish svg {
+    width: 15px;
+    height: 15px;
+    stroke-width: 1.9;
+}
+.ll-quick-wish:hover {
+    transform: scale(1.08);
+    background: #FFFFFF;
+}
+.ll-quick-wish.active {
+    background: #111111;
+    color: #E6C66A;
+    border-color: #111111;
+}
+.ll-quick-wish.active svg {
+    fill: #E6C66A;
 }
 .ll-quick-bag {
     position: absolute;
@@ -2660,8 +2714,9 @@ body.admin-body .main-header {
     border: 1px solid var(--border);
 }
 
-/* --- RIGHT-SIDE SLIDE-OVER SHOPPING BAG DRAWER (#cart-view) --- */
-#cart-view.view-modal-overlay {
+/* --- RIGHT-SIDE SLIDE-OVER SHOPPING BAG & WISHLIST DRAWERS (#cart-view, #wishlist-view) --- */
+#cart-view.view-modal-overlay,
+#wishlist-view.view-modal-overlay {
     display: block;
     position: fixed;
     inset: 0;
@@ -2675,12 +2730,14 @@ body.admin-body .main-header {
     transition: opacity 0.28s ease, visibility 0.28s ease;
     backdrop-filter: blur(4px);
 }
-#cart-view.view-modal-overlay.active {
+#cart-view.view-modal-overlay.active,
+#wishlist-view.view-modal-overlay.active {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
 }
-#cart-view .view-modal-card {
+#cart-view .view-modal-card,
+#wishlist-view .view-modal-card {
     position: fixed;
     top: 0;
     right: 0;
@@ -2700,14 +2757,17 @@ body.admin-body .main-header {
     transform: translateX(100%);
     transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 }
-#cart-view.view-modal-overlay.active .view-modal-card {
+#cart-view.view-modal-overlay.active .view-modal-card,
+#wishlist-view.view-modal-overlay.active .view-modal-card {
     transform: translateX(0);
 }
-#cart-view .view-modal-topbar {
+#cart-view .view-modal-topbar,
+#wishlist-view .view-modal-topbar {
     flex-shrink: 0;
     padding: 18px 20px;
 }
-#cart-view .view-modal-card > div:last-child {
+#cart-view .view-modal-card > div:last-child,
+#wishlist-view .view-modal-card > div:last-child {
     flex: 1;
     overflow-y: auto;
     display: flex;

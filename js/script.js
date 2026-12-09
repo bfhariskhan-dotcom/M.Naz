@@ -68,9 +68,19 @@ try {
     cart = [];
 }
 
+// Wishlist State (Persisted locally, no login required)
+let wishlist = [];
+try {
+    const parsedWish = JSON.parse(localStorage.getItem("wishlist_mnazfabrics_v1"));
+    wishlist = Array.isArray(parsedWish) ? parsedWish : [];
+} catch (e) {
+    wishlist = [];
+}
+
 // --- 1. INITIALIZATION ---
 document.addEventListener("DOMContentLoaded", () => {
     updateCartBadge();
+    updateWishlistBadge();
     populateDynamicFilterOptions();
 
     // Support cross-page category jump (?cat=...)
@@ -132,6 +142,10 @@ window.onStoreDataUpdated = function () {
     generateCategoriesUI();
     renderFeaturedProducts();
     renderShop();
+    updateWishlistBadge();
+    if (document.getElementById("wishlist-view")?.classList.contains("active")) {
+        renderWishlist();
+    }
     if (document.getElementById("pdp-view")) {
         initSingleProductPage();
     }
@@ -528,11 +542,15 @@ function createProductCardHtml(product) {
 
     const remainingStock = getRemainingStock(product);
     const isOutOfStock = remainingStock <= 0;
+    const isSaved = isWishlisted(product.id);
 
     return `
     <article class="product-card-ll">
         <div class="product-thumb-ll" onclick="openProductPage('${product.id}')">
             ${isOutOfStock ? `<span class="ll-sold-tag">Sold Out</span>` : (hasDiscount && discountPct > 0 ? `<span class="ll-sale-tag">-${discountPct}%</span>` : "")}
+            <button type="button" class="ll-quick-wish ${isSaved ? "active" : ""}" data-wish-id="${product.id}" onclick="toggleWishlist('${product.id}', event)" title="${isSaved ? "Remove from Wishlist" : "Save to Wishlist"}" aria-label="${isSaved ? "Remove from Wishlist" : "Save to Wishlist"}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+            </button>
             <img src="${product.thumbnail}" alt="${product.name} - M-Naz Collection" loading="lazy" decoding="async" referrerpolicy="no-referrer">
             ${
                 isOutOfStock
@@ -899,6 +917,7 @@ async function openGallery(id, fromHash = false) {
 
     renderDetailOptionPills(colorsList, sizesList);
     updateDetailActionButtonsState();
+    syncWishlistButtonsUI();
 
     // Related Products (Same category first, up to 10 items for horizontal slider)
     const relatedContainer = document.getElementById("related-list");
@@ -1228,6 +1247,219 @@ function updateCartBadge() {
     const count = cart.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
     const badge = document.getElementById("header-cart-badge");
     if (badge) badge.innerText = count;
+}
+
+// --- 8B. WISHLIST DRAWER & PERSISTENCE ---
+function saveWishlistToStorage() {
+    try {
+        localStorage.setItem("wishlist_mnazfabrics_v1", JSON.stringify(wishlist));
+    } catch (_) {}
+}
+
+function isWishlisted(productId) {
+    return wishlist.some((item) => item && item.id === productId);
+}
+
+function syncWishlistButtonsUI() {
+    document.querySelectorAll(".ll-quick-wish").forEach((btn) => {
+        const pid = btn.getAttribute("data-wish-id");
+        const active = pid ? isWishlisted(pid) : false;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("title", active ? "Remove from Wishlist" : "Save to Wishlist");
+        btn.setAttribute("aria-label", active ? "Remove from Wishlist" : "Save to Wishlist");
+    });
+
+    const detailWishBtn = document.getElementById("detail-wishlist-btn");
+    if (detailWishBtn && currentActiveId) {
+        const active = isWishlisted(currentActiveId);
+        detailWishBtn.classList.toggle("active", active);
+        detailWishBtn.innerHTML = active
+            ? `<i class="fa-solid fa-heart" style="color:var(--gold);"></i> Saved in Wishlist`
+            : `<i class="fa-regular fa-heart"></i> Add to Wishlist`;
+    }
+}
+
+function updateWishlistBadge() {
+    const count = wishlist.length;
+    document.querySelectorAll("#header-wishlist-badge, .header-wishlist-badge").forEach((badge) => {
+        badge.innerText = String(count);
+    });
+    document.querySelectorAll(".header-wishlist-btn").forEach((btn) => {
+        btn.classList.toggle("has-items", count > 0);
+    });
+    syncWishlistButtonsUI();
+}
+
+function ensureWishlistDrawerExists() {
+    if (document.getElementById("wishlist-view")) return;
+    const overlay = document.createElement("div");
+    overlay.id = "wishlist-view";
+    overlay.className = "view-modal-overlay";
+    overlay.setAttribute("onclick", "if(event.target === this) closeWishlistModal()");
+    overlay.innerHTML = `
+        <div class="view-modal-card" style="max-width:440px;">
+            <div class="view-modal-topbar">
+                <h3><i class="fa-solid fa-heart" style="color:var(--gold); margin-right:8px;"></i>My Wishlist</h3>
+                <button type="button" class="modal-close-btn" onclick="closeWishlistModal()" aria-label="Close Wishlist">
+                    <i class="fa-solid fa-times"></i>
+                </button>
+            </div>
+            <div style="padding:18px 20px;">
+                <div id="wishlist-items" style="margin-bottom:18px;"></div>
+                <div style="padding-top:14px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
+                    <a href="index.html#products" onclick="closeWishlistModal()" class="btn-action" style="width:100%; padding:13px 16px; text-align:center;">
+                        Continue Shopping
+                    </a>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+}
+
+function openWishlistModal() {
+    ensureWishlistDrawerExists();
+    closeAllViewModals();
+    renderWishlist();
+    const modal = document.getElementById("wishlist-view");
+    if (modal) modal.classList.add("active");
+}
+
+function closeWishlistModal() {
+    const modal = document.getElementById("wishlist-view");
+    if (modal) modal.classList.remove("active");
+}
+
+function toggleWishlist(productId, event) {
+    if (event) event.stopPropagation();
+    if (!productId) return;
+
+    const existingIdx = wishlist.findIndex((i) => i && i.id === productId);
+    if (existingIdx > -1) {
+        const removedName = wishlist[existingIdx].name || "Item";
+        wishlist.splice(existingIdx, 1);
+        saveWishlistToStorage();
+        updateWishlistBadge();
+        if (document.getElementById("wishlist-view")?.classList.contains("active")) {
+            renderWishlist();
+        }
+        showToastNotification(`${removedName} removed from wishlist.`);
+        return;
+    }
+
+    const product = (window.allProducts || []).find((p) => p.id === productId);
+    const snapshot = product
+        ? {
+              id: product.id,
+              articleCode: product.articleCode || "MNZ",
+              name: product.name,
+              price: Number(getEffectivePrice(product)) || 0,
+              thumbnail: product.thumbnail,
+              category: product.category || "Collection"
+          }
+        : currentActiveId === productId
+          ? {
+                id: currentActiveId,
+                articleCode: currentActiveArticleCode || "MNZ",
+                name: currentActiveProduct || "M-Naz Collection Suit",
+                price: Number(currentActivePrice) || 0,
+                thumbnail: currentActiveImg,
+                category: currentActiveCategory || "Collection"
+            }
+          : null;
+
+    if (!snapshot) return;
+    wishlist.unshift(snapshot);
+    saveWishlistToStorage();
+    updateWishlistBadge();
+    if (document.getElementById("wishlist-view")?.classList.contains("active")) {
+        renderWishlist();
+    }
+    showToastNotification(`${snapshot.name} saved to your wishlist.`);
+}
+
+function toggleCurrentProductWishlist() {
+    if (!currentActiveId) return;
+    toggleWishlist(currentActiveId);
+}
+
+function removeFromWishlist(productId) {
+    wishlist = wishlist.filter((i) => i && i.id !== productId);
+    saveWishlistToStorage();
+    updateWishlistBadge();
+    renderWishlist();
+}
+
+function moveWishlistItemToCart(productId) {
+    const liveProd = (window.allProducts || []).find((p) => p.id === productId);
+    if (liveProd) {
+        quickAddToCart(productId);
+        return;
+    }
+    const item = wishlist.find((i) => i && i.id === productId);
+    if (!item) return;
+    const cartKey = `${item.id}__Standard__Unstitched`;
+    const existing = cart.find((c) => c.cartKey === cartKey);
+    if (existing) {
+        existing.qty += 1;
+    } else {
+        cart.push({
+            cartKey,
+            id: item.id,
+            articleCode: item.articleCode || "MNZ",
+            name: item.name,
+            price: Number(item.price) || 0,
+            color: "Standard",
+            size: "Unstitched",
+            img: item.thumbnail,
+            qty: 1
+        });
+    }
+    localStorage.setItem("cart_mnazfabrics_v2", JSON.stringify(cart));
+    updateCartBadge();
+    showToastNotification(`${item.name} added to shopping bag.`);
+}
+
+function renderWishlist() {
+    const container = document.getElementById("wishlist-items");
+    if (!container) return;
+
+    if (wishlist.length === 0) {
+        container.innerHTML = `
+        <div style="text-align:center; padding: 48px 20px; color:var(--text-dim);">
+            <i class="fa-regular fa-heart" style="font-size:38px; color:var(--gold); margin-bottom:14px;"></i>
+            <p style="font-size:14px; text-transform:uppercase; font-weight:600; color:var(--text-main);">Your wishlist is empty</p>
+            <p style="font-size:12.5px; margin-top:6px;">Tap the heart icon on any suit to save your favorite styles here.</p>
+        </div>`;
+        return;
+    }
+
+    container.innerHTML = wishlist
+        .map((saved) => {
+            const live = (window.allProducts || []).find((p) => p.id === saved.id);
+            const name = (live && live.name) || saved.name || "M-Naz Collection Ensemble";
+            const img = (live && live.thumbnail) || saved.thumbnail || "";
+            const price = live ? getEffectivePrice(live) : Number(saved.price) || 0;
+            const cat = (live && live.category) || saved.category || "Collection";
+            return `
+            <div style="display:flex; gap:14px; margin-bottom:12px; background:var(--soft); padding:12px; border-radius:8px; border:1px solid var(--border); align-items:center;">
+                <img src="${img}" alt="${name}" onclick="closeWishlistModal(); openProductPage('${saved.id}')" style="width:68px; height:86px; object-fit:cover; object-position:top center; border-radius:6px; border:1px solid var(--border); flex-shrink:0; cursor:pointer;" referrerpolicy="no-referrer">
+                <div style="flex:1; min-width:0;">
+                    <span style="font-size:10.5px; color:var(--gold); text-transform:uppercase; letter-spacing:0.6px; font-weight:600;">${cat}</span>
+                    <div onclick="closeWishlistModal(); openProductPage('${saved.id}')" style="font-size:13.5px; font-weight:600; color:var(--text-main); line-height:1.35; margin:2px 0 4px; cursor:pointer;">${name}</div>
+                    <div style="font-size:13.5px; font-weight:700; color:#111111; margin-bottom:8px;">Rs. ${Number(price).toLocaleString("en-PK")}</div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button type="button" onclick="moveWishlistItemToCart('${saved.id}')" class="btn-action" style="padding:7px 12px; font-size:11px;">
+                            <i class="fa-solid fa-bag-shopping"></i> Add to Bag
+                        </button>
+                        <button type="button" onclick="removeFromWishlist('${saved.id}')" class="btn-mini" style="color:var(--danger); border-color:var(--border-strong); padding:6px 10px;" title="Remove from Wishlist" aria-label="Remove ${name} from Wishlist">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>`;
+        })
+        .join("");
 }
 
 function calculateCartTotals() {
@@ -3722,6 +3954,12 @@ window.nextMidSlide = nextMidSlide;
 window.prevMidSlide = prevMidSlide;
 window.loadMoreProducts = loadMoreProducts;
 window.quickAddToCart = quickAddToCart;
+window.toggleWishlist = toggleWishlist;
+window.toggleCurrentProductWishlist = toggleCurrentProductWishlist;
+window.openWishlistModal = openWishlistModal;
+window.closeWishlistModal = closeWishlistModal;
+window.removeFromWishlist = removeFromWishlist;
+window.moveWishlistItemToCart = moveWishlistItemToCart;
 window.toggleHeaderSearch = toggleHeaderSearch;
 window.openProductPage = openProductPage;
 window.filterReviewsPage = filterReviewsPage;
