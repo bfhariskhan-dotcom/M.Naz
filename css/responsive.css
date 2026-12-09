@@ -110,10 +110,11 @@
         height: 32px;
     }
     .header-brand-wordmark {
-        font-size: 19px;
-        letter-spacing: 1.8px;
+        font-size: 18px;
+        letter-spacing: 1.6px;
         gap: 6px;
-        padding-bottom: 3px;
+        padding-bottom: 0;
+        border-bottom: none;
     }
     .header-top-right {
         gap: 4px;
@@ -191,7 +192,7 @@
         padding: 26px 0;
     }
     .two-up-heading {
-        font-size: 18px;
+        font-size: 20px;
         margin-bottom: 16px;
     }
     .two-up-grid {
@@ -215,33 +216,36 @@
     }
     .circle-cat-heading {
         min-width: auto;
+        width: 100%;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
     }
     .circle-cat-heading h2 {
-        font-size: 17px;
+        font-size: 20px;
+    }
+    .circle-cat-nav {
+        width: 34px;
+        height: 34px;
+        font-size: 11px;
     }
     .circle-cat-scroller-wrap {
         width: 100%;
-        padding: 0 18px;
-    }
-    .circle-cat-nav {
-        width: 28px;
-        height: 28px;
-        top: 26px;
-        font-size: 11px;
+        padding: 0;
     }
     .circle-cat-track {
         gap: 14px;
     }
     .circle-cat-item {
-        width: 80px;
+        width: 112px;
     }
     .circle-cat-avatar {
-        width: 74px;
-        height: 74px;
-        margin-bottom: 8px;
+        width: 104px;
+        height: 104px;
+        margin-bottom: 10px;
     }
     .circle-cat-label {
-        font-size: 10px;
+        font-size: 11px;
     }
 
     /* Shop by Collection 4-Grid -> 2x2 */
@@ -249,7 +253,7 @@
         padding: 24px 0 30px;
     }
     .ll-section-heading {
-        font-size: 19px;
+        font-size: 22px;
         margin-bottom: 18px;
     }
     .collection-4grid {
@@ -274,7 +278,7 @@
     }
     .catalog-title-col h1,
     .catalog-title-col h2 {
-        font-size: 17px;
+        font-size: 20px;
     }
     .grid {
         grid-template-columns: repeat(2, 1fr);
@@ -339,6 +343,23 @@
     .product-desktop-flex {
         padding: 16px;
         gap: 20px;
+    }
+    .img-slider-container {
+        min-height: 410px;
+        max-height: 540px;
+    }
+    .checkout-page-section {
+        padding: 24px 0 48px;
+    }
+    .checkout-header-bar h1 {
+        font-size: 24px;
+    }
+    .checkout-layout-grid,
+    .checkout-form-row {
+        grid-template-columns: 1fr;
+    }
+    .checkout-card {
+        padding: 18px 16px;
     }
 }
 

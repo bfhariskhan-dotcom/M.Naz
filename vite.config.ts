@@ -13,6 +13,7 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           product: path.resolve(__dirname, 'product.html'),
+          checkout: path.resolve(__dirname, 'checkout.html'),
           about: path.resolve(__dirname, 'about.html'),
           contact: path.resolve(__dirname, 'contact.html'),
           reviews: path.resolve(__dirname, 'reviews.html'),

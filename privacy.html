@@ -24,7 +24,7 @@
     <link rel="dns-prefetch" href="https://i.postimg.cc">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/responsive.css">
@@ -298,66 +298,11 @@
                         <span>Final Total:</span>
                         <span style="color:var(--gold);">Rs. <span id="cart-final-total">0</span></span>
                     </div>
-                    <button type="button" onclick="openCartCheckout()" class="btn-whatsapp" style="width:100%; padding: 16px; font-size:14px;">
-                        <i class="fa-solid fa-lock" style="font-size:15px;"></i> Proceed to Checkout (No Login Required)
+                    <button type="button" onclick="openCartCheckout()" class="btn-whatsapp" style="width:100%; padding: 14px; font-size:14px;">
+                        <i class="fa-solid fa-lock" style="font-size:14px;"></i> Proceed to Checkout
                     </button>
                 </div>
             </div>
-        </div>
-    </div>
-
-    <div id="checkout-modal" class="modal-overlay" onclick="if(event.target === this) closeCheckout()">
-        <div class="modal-content" style="max-width: 560px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:12px;">
-                <h2 style="font-family:'Cormorant Garamond', serif; font-size:26px; color:var(--gold); font-weight:700;">Checkout &amp; Delivery Details</h2>
-                <button type="button" onclick="closeCheckout()" style="background:none; border:none; font-size:20px; color:var(--text-dim); cursor:pointer;"><i class="fa-solid fa-times"></i></button>
-            </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-                <div class="input-group">
-                    <label for="co-fullname">Full Name *</label>
-                    <input type="text" id="co-fullname" placeholder="Enter your full name" required autocomplete="name">
-                </div>
-                <div class="input-group">
-                    <label for="co-phone">Mobile Number *</label>
-                    <input type="tel" id="co-phone" placeholder="e.g. 0305-4590070" required autocomplete="tel">
-                </div>
-            </div>
-            <div class="input-group">
-                <label for="co-city">City *</label>
-                <input type="text" id="co-city" placeholder="e.g. Lahore, Karachi, Islamabad..." required autocomplete="address-level2">
-            </div>
-            <div class="input-group">
-                <label for="co-address">Complete Delivery Address *</label>
-                <textarea id="co-address" rows="2" placeholder="House #, Street, Sector / Area, Nearest Landmark" required autocomplete="street-address"></textarea>
-            </div>
-            <div class="input-group">
-                <label for="co-instructions">Delivery Landmark / Notes (Optional)</label>
-                <input type="text" id="co-instructions" placeholder="Nearest landmark or special delivery instructions">
-            </div>
-            <div class="input-group">
-                <label for="co-payment">Payment Method</label>
-                <select id="co-payment">
-                    <option value="Cash on Delivery (COD)">Cash on Delivery (COD)</option>
-                    <option value="Online Payment (Bank / JazzCash / EasyPaisa)">Online Payment (Bank / JazzCash / EasyPaisa)</option>
-                </select>
-            </div>
-            <div style="background:var(--bg); padding:14px; border-radius:8px; border:1px solid var(--border); margin-top:8px; font-size:13px;">
-                <div style="display:flex; justify-content:space-between; margin-bottom:4px; color:var(--text-muted);">
-                    <span>Product Subtotal:</span>
-                    <span id="co-summary-subtotal">Rs. 0</span>
-                </div>
-                <div style="display:flex; justify-content:space-between; margin-bottom:6px; color:var(--text-muted);">
-                    <span>Delivery Charges:</span>
-                    <span id="co-summary-delivery">Rs. 250</span>
-                </div>
-                <div style="display:flex; justify-content:space-between; font-size:15px; font-weight:700; color:var(--gold); padding-top:6px; border-top:1px solid var(--border);">
-                    <span>Total Order Amount:</span>
-                    <span id="co-summary-total">Rs. 0</span>
-                </div>
-            </div>
-            <button type="button" onclick="submitOrder()" class="btn-whatsapp" style="margin-top:14px; width:100%; padding:15px;">
-                <i class="fa-brands fa-whatsapp" style="font-size:17px;"></i> Place Order &amp; Confirm on WhatsApp
-            </button>
         </div>
     </div>
 

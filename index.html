@@ -30,7 +30,7 @@
     <link rel="dns-prefetch" href="https://i.postimg.cc">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,400,1,0">
 
@@ -376,15 +376,17 @@
             <div class="circle-cat-row">
                 <div class="circle-cat-heading">
                     <h2>Ready To Wear</h2>
+                    <div class="circle-cat-arrows-row">
+                        <button type="button" class="circle-cat-nav prev" id="rtw-prev-btn" aria-label="Scroll Categories Left">
+                            <i class="fa-solid fa-chevron-left" style="font-size:12px;"></i>
+                        </button>
+                        <button type="button" class="circle-cat-nav next" id="rtw-next-btn" aria-label="Scroll Categories Right">
+                            <i class="fa-solid fa-chevron-right" style="font-size:12px;"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="circle-cat-scroller-wrap">
-                    <button type="button" class="circle-cat-nav prev" id="rtw-prev-btn" aria-label="Scroll Categories Left">
-                        <i class="fa-solid fa-chevron-left" style="font-size:11px;"></i>
-                    </button>
                     <div class="circle-cat-track" id="frontend-categories-list"></div>
-                    <button type="button" class="circle-cat-nav next" id="rtw-next-btn" aria-label="Scroll Categories Right">
-                        <i class="fa-solid fa-chevron-right" style="font-size:11px;"></i>
-                    </button>
                 </div>
             </div>
         </section>
@@ -422,7 +424,7 @@
 
         <!-- 8. FULL-IMAGE FEATURED COLLECTION BANNER (No Text Overlay) -->
         <section class="full-image-banner" onclick="goToCategory('Women')" aria-label="M-Naz Collection Showcase">
-            <img src="https://i.postimg.cc/q7Tg37nz/Western-7629fb3f-d926-4133-b9a6-7c51f29e261a.webp" alt="M-Naz Collection Exclusive Showcase" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+            <img src="/assets/images/mnaz_editorial_banner.jpg" alt="M-Naz Collection Exclusive Showcase" loading="lazy" decoding="async">
         </section>
 
         <!-- 9. NEW ARRIVALS & PRODUCT CATALOG -->
@@ -549,7 +551,7 @@
                 <!-- Right Side: Product Metadata, Options & Actions -->
                 <div class="product-right-col">
                     <div id="view-category" style="font-size:12px; color:var(--gold); text-transform:uppercase; letter-spacing:1.5px; font-weight:600; margin-bottom:6px;"></div>
-                    <h2 id="view-title" style="font-family:'Cormorant Garamond', serif; font-size:32px; font-weight:700; color:var(--text-main); line-height:1.2; margin-bottom:12px;"></h2>
+                    <h2 id="view-title" style="font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-size:30px; font-weight:700; color:var(--text-main); line-height:1.2; margin-bottom:12px;"></h2>
 
                     <div style="margin:12px 0; display:flex; align-items:baseline; gap:14px;">
                         <span id="view-price" style="font-size:26px; font-weight:700; color:var(--gold);"></span>
@@ -628,7 +630,7 @@
 
             <!-- Related Products inside Detail Modal (Horizontal Slider) -->
             <div style="padding: 36px 28px; background: var(--bg); border-top: 1px solid var(--border);">
-                <h3 style="font-family:'Cormorant Garamond', serif; color:var(--gold); font-size:26px; margin-bottom:24px; text-align:center; font-weight:700;">Related Products From M-Naz Collection</h3>
+                <h3 style="font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; color:var(--gold); font-size:25px; margin-bottom:24px; text-align:center; font-weight:700;">Related Products From M-Naz Collection</h3>
                 <div class="related-slider-wrap">
                     <button type="button" class="related-slider-nav prev" id="related-prev-btn" aria-label="Previous Related Products">
                         <i class="fa-solid fa-chevron-left"></i>
@@ -680,74 +682,11 @@
                         <span>Final Total:</span>
                         <span style="color:var(--gold);">Rs. <span id="cart-final-total">0</span></span>
                     </div>
-                    <button type="button" onclick="openCartCheckout()" class="btn-whatsapp" style="width:100%; padding: 16px; font-size:14px;">
-                        <i class="fa-solid fa-lock" style="font-size:15px;"></i> Proceed to Checkout (No Login Required)
+                    <button type="button" onclick="openCartCheckout()" class="btn-whatsapp" style="width:100%; padding: 14px; font-size:14px;">
+                        <i class="fa-solid fa-lock" style="font-size:14px;"></i> Proceed to Checkout
                     </button>
                 </div>
             </div>
-        </div>
-    </div>
-
-    <!-- 8. CUSTOMER DELIVERY DETAILS & CHECKOUT MODAL -->
-    <div id="checkout-modal" class="modal-overlay" onclick="if(event.target === this) closeCheckout()">
-        <div class="modal-content" style="max-width: 560px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:12px;">
-                <h2 style="font-family:'Cormorant Garamond', serif; font-size:26px; color:var(--gold); font-weight:700;">Checkout &amp; Delivery Details</h2>
-                <button type="button" onclick="closeCheckout()" style="background:none; border:none; font-size:20px; color:var(--text-dim); cursor:pointer;"><i class="fa-solid fa-times"></i></button>
-            </div>
-
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-                <div class="input-group">
-                    <label for="co-fullname">Full Name *</label>
-                    <input type="text" id="co-fullname" placeholder="Enter your full name" required autocomplete="name">
-                </div>
-                <div class="input-group">
-                    <label for="co-phone">Mobile Number *</label>
-                    <input type="tel" id="co-phone" placeholder="e.g. 0305-4590070" required autocomplete="tel">
-                </div>
-            </div>
-
-            <div class="input-group">
-                <label for="co-city">City *</label>
-                <input type="text" id="co-city" placeholder="e.g. Lahore, Karachi, Islamabad, Rawalpindi..." required autocomplete="address-level2">
-            </div>
-
-            <div class="input-group">
-                <label for="co-address">Complete Delivery Address *</label>
-                <textarea id="co-address" rows="2" placeholder="House #, Street, Sector / Area, Nearest Landmark" required autocomplete="street-address"></textarea>
-            </div>
-
-            <div class="input-group">
-                <label for="co-instructions">Delivery Landmark / Notes (Optional)</label>
-                <input type="text" id="co-instructions" placeholder="Nearest landmark or special delivery instructions">
-            </div>
-
-            <div class="input-group">
-                <label for="co-payment">Payment Method</label>
-                <select id="co-payment">
-                    <option value="Cash on Delivery (COD)">Cash on Delivery (COD)</option>
-                    <option value="Online Payment (Bank / JazzCash / EasyPaisa)">Online Payment (Bank / JazzCash / EasyPaisa)</option>
-                </select>
-            </div>
-
-            <div style="background:var(--bg); padding:14px; border-radius:8px; border:1px solid var(--border); margin-top:8px; font-size:13px;">
-                <div style="display:flex; justify-content:space-between; margin-bottom:4px; color:var(--text-muted);">
-                    <span>Product Subtotal:</span>
-                    <span id="co-summary-subtotal">Rs. 0</span>
-                </div>
-                <div style="display:flex; justify-content:space-between; margin-bottom:6px; color:var(--text-muted);">
-                    <span>Delivery Charges:</span>
-                    <span id="co-summary-delivery">Rs. 250</span>
-                </div>
-                <div style="display:flex; justify-content:space-between; font-size:15px; font-weight:700; color:var(--gold); padding-top:6px; border-top:1px solid var(--border);">
-                    <span>Total Order Amount:</span>
-                    <span id="co-summary-total">Rs. 0</span>
-                </div>
-            </div>
-
-            <button type="button" onclick="submitOrder()" class="btn-whatsapp" style="margin-top:14px; width:100%; padding:15px;">
-                <i class="fa-brands fa-whatsapp" style="font-size:17px;"></i> Place Order &amp; Confirm on WhatsApp
-            </button>
         </div>
     </div>
 
@@ -779,7 +718,7 @@
                 <div id="login-ui" style="text-align:center; padding: 24px 0;">
                     <form onsubmit="loginWithEmail(event)" style="background: var(--soft); padding: 38px 28px; border-radius: 12px; border: 1px solid var(--border); max-width: 420px; margin: 0 auto;">
                         <img src="https://i.postimg.cc/gknNRp7G/Whats-App-Image-2026-10-01-at-6-43-20-PM.jpg" alt="M-Naz Collection Logo" style="width:64px; height:64px; border-radius:50%; object-fit:cover; border:2px solid var(--gold); margin:0 auto 14px;" referrerpolicy="no-referrer">
-                        <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 26px; margin-bottom: 6px; color: var(--text-main); font-weight: 700;">M-Naz Collection Admin Login</h3>
+                        <h3 style="font-family: 'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-size: 26px; margin-bottom: 6px; color: var(--text-main); font-weight: 700;">M-Naz Collection Admin Login</h3>
                         <p style="font-size:12px; color:var(--text-dim); margin-bottom:24px;">Sign in with your authorized Firebase Admin email and password.</p>
 
                         <div class="input-group" style="text-align:left;">
@@ -868,7 +807,7 @@
                         </div>
 
                         <div class="admin-box">
-                            <h3 style="margin-bottom:12px; color:var(--gold); font-size:20px; font-family:'Cormorant Garamond', serif; font-weight:700;">
+                            <h3 style="margin-bottom:12px; color:var(--gold); font-size:20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
                                 <i class="fa-solid fa-triangle-exclamation"></i> Low Stock Products (&le; 5 Units Remaining)
                             </h3>
                             <div id="admin-low-stock-list"></div>
@@ -879,7 +818,7 @@
                     <div id="admin-pane-products" class="admin-section-pane">
                         <div class="admin-box">
                             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-                                <h3 style="color:var(--gold); font-size: 20px; font-family:'Cormorant Garamond', serif; font-weight:700;">
+                                <h3 style="color:var(--gold); font-size: 20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
                                     <i class="fa-solid fa-box-open"></i> Add / Edit Product
                                 </h3>
                                 <button type="button" class="btn-card-detail" onclick="clearProductForm()">+ New Product Form</button>
@@ -1009,7 +948,7 @@
                     <!-- TAB 3: CATEGORIES MANAGEMENT -->
                     <div id="admin-pane-categories" class="admin-section-pane">
                         <div class="admin-box">
-                            <h3 style="margin-bottom:18px; color:var(--gold); font-size: 20px; font-family:'Cormorant Garamond', serif; font-weight:700;">
+                            <h3 style="margin-bottom:18px; color:var(--gold); font-size: 20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
                                 <i class="fa-solid fa-tags"></i> Category Manager (Firebase)
                             </h3>
                             <input type="hidden" id="edit-cat-id">
@@ -1041,7 +980,7 @@
                     <div id="admin-pane-orders" class="admin-section-pane">
                         <div class="admin-box">
                             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
-                                <h3 style="color:var(--gold); font-size:20px; font-family:'Cormorant Garamond', serif; font-weight:700;">
+                                <h3 style="color:var(--gold); font-size:20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
                                     <i class="fa-solid fa-receipt"></i> Customer Orders Management
                                 </h3>
                                 <div style="display:flex; gap:10px; flex-wrap:wrap;">
@@ -1066,7 +1005,7 @@
                     <!-- TAB 5: CUSTOMERS / ORDER INFO -->
                     <div id="admin-pane-customers" class="admin-section-pane">
                         <div class="admin-box">
-                            <h3 style="margin-bottom:16px; color:var(--gold); font-size:20px; font-family:'Cormorant Garamond', serif; font-weight:700;">
+                            <h3 style="margin-bottom:16px; color:var(--gold); font-size:20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
                                 <i class="fa-solid fa-users"></i> Customer Order Records (No Customer Accounts Required)
                             </h3>
                             <div class="admin-table-wrap">
@@ -1089,7 +1028,7 @@
                     <!-- TAB 6: INVENTORY / STOCK MANAGEMENT -->
                     <div id="admin-pane-inventory" class="admin-section-pane">
                         <div class="admin-box">
-                            <h3 style="margin-bottom:16px; color:var(--gold); font-size:20px; font-family:'Cormorant Garamond', serif; font-weight:700;">
+                            <h3 style="margin-bottom:16px; color:var(--gold); font-size:20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
                                 <i class="fa-solid fa-boxes-stacked"></i> Inventory &amp; Stock Control
                             </h3>
                             <p style="font-size:12px; color:var(--text-dim); margin-bottom:14px;">
@@ -1116,7 +1055,7 @@
                     <!-- TAB 7: DISCOUNTS & OFFERS MANAGEMENT -->
                     <div id="admin-pane-offers" class="admin-section-pane">
                         <div class="admin-box">
-                            <h3 style="margin-bottom:16px; color:var(--gold); font-size:20px; font-family:'Cormorant Garamond', serif; font-weight:700;">
+                            <h3 style="margin-bottom:16px; color:var(--gold); font-size:20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
                                 <i class="fa-solid fa-percent"></i> Discounts, Sale &amp; Promotional Tags
                             </h3>
                             <div class="admin-table-wrap">
@@ -1141,7 +1080,7 @@
                     <!-- TAB 8: WEBSITE CONTENT & DELIVERY SETTINGS -->
                     <div id="admin-pane-settings" class="admin-section-pane">
                         <div class="admin-box">
-                            <h3 style="margin-bottom:16px; color:var(--gold); font-size:20px; font-family:'Cormorant Garamond', serif; font-weight:700;">
+                            <h3 style="margin-bottom:16px; color:var(--gold); font-size:20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
                                 <i class="fa-solid fa-sliders"></i> Delivery Charges, Banners &amp; Contact Settings
                             </h3>
                             <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">

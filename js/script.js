@@ -158,6 +158,9 @@ window.onSiteSettingsUpdated = function () {
     if (document.getElementById("cart-view")?.classList.contains("active")) {
         renderCart();
     }
+    if (document.getElementById("checkout-page-root")) {
+        renderCheckoutPage();
+    }
 };
 
 function renderAllSections() {
@@ -202,6 +205,11 @@ function handleRouting() {
 
     if (path.endsWith("/product") || path.endsWith("/product.html") || document.getElementById("pdp-view")) {
         initSingleProductPage();
+        return;
+    }
+
+    if (path.endsWith("/checkout") || path.endsWith("/checkout.html") || document.getElementById("checkout-page-root")) {
+        renderCheckoutPage();
         return;
     }
 
@@ -1167,9 +1175,7 @@ function buyNow() {
         return;
     }
     addToCart();
-    closeGalleryModal();
-    openCartModal();
-    openCartCheckout();
+    window.location.href = "checkout.html";
 }
 
 function quickAddToCart(productId, event) {
@@ -1282,6 +1288,10 @@ function renderCart() {
     if (subtotalEl) subtotalEl.innerText = subtotal.toLocaleString("en-PK");
     if (deliveryEl) deliveryEl.innerText = delivery === 0 ? "FREE" : `Rs. ${delivery.toLocaleString("en-PK")}`;
     if (finalTotalEl) finalTotalEl.innerText = finalTotal.toLocaleString("en-PK");
+
+    if (document.getElementById("checkout-page-root")) {
+        renderCheckoutPage();
+    }
 }
 
 function changeQty(index, delta) {
@@ -1314,22 +1324,8 @@ function openCartCheckout() {
         showToastNotification("Please add fabric items to your bag first.");
         return;
     }
-    const { subtotal, delivery, finalTotal } = calculateCartTotals();
-    if (document.getElementById("co-summary-subtotal")) {
-        document.getElementById("co-summary-subtotal").innerText = `Rs. ${subtotal.toLocaleString("en-PK")}`;
-    }
-    if (document.getElementById("co-summary-delivery")) {
-        document.getElementById("co-summary-delivery").innerText = delivery === 0 ? "FREE" : `Rs. ${delivery.toLocaleString("en-PK")}`;
-    }
-    if (document.getElementById("co-summary-total")) {
-        document.getElementById("co-summary-total").innerText = `Rs. ${finalTotal.toLocaleString("en-PK")}`;
-    }
-
-    const modal = document.getElementById("checkout-modal");
-    if (modal) {
-        modal.style.display = "flex";
-        setTimeout(() => modal.classList.add("active"), 10);
-    }
+    closeCartModal();
+    window.location.href = "checkout.html";
 }
 
 function closeCheckout() {
@@ -1341,21 +1337,90 @@ function closeCheckout() {
     }, 250);
 }
 
-async function submitOrder() {
-    const name = (document.getElementById("co-fullname")?.value || "").trim();
-    const phone = (document.getElementById("co-phone")?.value || "").trim();
-    const email = (document.getElementById("co-email")?.value || "").trim();
-    const city = (document.getElementById("co-city")?.value || "").trim();
-    const province = (document.getElementById("co-province")?.value || "Punjab").trim();
-    const postalCode = (document.getElementById("co-postal")?.value || "").trim();
-    const address = (document.getElementById("co-address")?.value || "").trim();
-    const instructions = (document.getElementById("co-instructions")?.value || "").trim();
-    const payment = document.getElementById("co-payment")?.value || "Cash on Delivery (COD)";
+function renderCheckoutPage() {
+    const listEl = document.getElementById("checkout-page-items");
+    if (!listEl) return;
 
-    if (!name || !phone || !city || !address) {
-        showToastNotification("Please fill in Full Name, Mobile Number, City, and Complete Address.");
+    const { subtotal, delivery, finalTotal } = calculateCartTotals();
+    const subEl = document.getElementById("co-summary-subtotal");
+    const delEl = document.getElementById("co-summary-delivery");
+    const totEl = document.getElementById("co-summary-total");
+
+    if (subEl) subEl.innerText = `Rs. ${subtotal.toLocaleString("en-PK")}`;
+    if (delEl) delEl.innerText = subtotal === 0 ? "Rs. 0" : (delivery === 0 ? "FREE" : `Rs. ${delivery.toLocaleString("en-PK")}`);
+    if (totEl) totEl.innerText = `Rs. ${finalTotal.toLocaleString("en-PK")}`;
+
+    if (cart.length === 0) {
+        listEl.innerHTML = `
+        <div style="text-align:center; padding: 28px 14px; color:var(--text-dim); background:var(--bg-elevated); border:1px dashed var(--border-strong); border-radius:6px;">
+            <i class="fa-solid fa-bag-shopping" style="font-size:28px; color:var(--gold); margin-bottom:8px;"></i>
+            <p style="font-size:13.5px; font-weight:600; color:var(--text-main);">Your bag is currently empty</p>
+            <a href="index.html#products" class="btn-action" style="margin-top:12px; display:inline-flex; padding:9px 18px; font-size:12px;">Browse Collections</a>
+        </div>`;
         return;
     }
+
+    listEl.innerHTML = cart
+        .map(
+            (item, index) => `
+        <div class="checkout-summary-item">
+            <img src="${item.img}" alt="${item.name}">
+            <div style="flex:1; min-width:0;">
+                <div style="font-size:13px; font-weight:600; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${item.name}</div>
+                <div style="font-size:11.5px; color:var(--text-muted); margin:2px 0;">${item.color || "Standard"} · ${item.size || "Standard"}</div>
+                <div style="font-size:13px; font-weight:700; color:var(--gold);">Rs. ${(Number(item.price) * (Number(item.qty) || 1)).toLocaleString("en-PK")}</div>
+            </div>
+            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px;">
+                <button type="button" onclick="removeFromCart(${index})" style="color:var(--danger); background:none; border:none; cursor:pointer; font-size:13px;" title="Remove">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+                <div style="display:flex; align-items:center; gap:6px; background:#FFFFFF; border-radius:4px; padding:2px 6px; border:1px solid var(--border);">
+                    <button type="button" onclick="changeQty(${index}, -1)" style="border:none; background:none; font-size:14px; cursor:pointer; color:var(--text-main); padding:0 3px;">-</button>
+                    <span style="font-size:12px; font-weight:600; min-width:14px; text-align:center;">${item.qty}</span>
+                    <button type="button" onclick="changeQty(${index}, 1)" style="border:none; background:none; font-size:14px; cursor:pointer; color:var(--text-main); padding:0 3px;">+</button>
+                </div>
+            </div>
+        </div>`
+        )
+        .join("");
+}
+
+function buildOrderWhatsAppMessage(orderNumber, customerDetails, itemsList, subtotal, delivery, finalTotal) {
+    let text = `Assalamualaikum, *New Order at M-Naz Collection*${orderNumber ? " (" + orderNumber + ")" : ""}\n\n`;
+    itemsList.forEach((item, i) => {
+        const sub = (Number(item.price) || 0) * (Number(item.qty) || 1);
+        text += `*${i + 1}. ${item.name}* (${item.articleCode || "MNZ"})\n`;
+        text += `   Color: ${item.color || "Standard"} | Size: ${item.size || "Standard"}\n`;
+        text += `   Price: Rs. ${Number(item.price).toLocaleString("en-PK")} x ${item.qty} = Rs. ${sub.toLocaleString("en-PK")}\n\n`;
+    });
+
+    text += `*Subtotal:* Rs. ${subtotal.toLocaleString("en-PK")}\n`;
+    text += `*Delivery:* ${delivery === 0 ? "FREE" : "Rs. " + delivery.toLocaleString("en-PK")}\n`;
+    text += `*Total Amount:* Rs. ${finalTotal.toLocaleString("en-PK")}\n\n`;
+
+    const hasAnyDetail = customerDetails.name || customerDetails.phone || customerDetails.city || customerDetails.address;
+    if (hasAnyDetail) {
+        text += `*Delivery Details:*\n`;
+        if (customerDetails.name) text += `Name: ${customerDetails.name}\n`;
+        if (customerDetails.phone) text += `Mobile: ${customerDetails.phone}\n`;
+        if (customerDetails.city) text += `City: ${customerDetails.city}\n`;
+        if (customerDetails.address) text += `Address: ${customerDetails.address}\n`;
+        text += `Payment: ${customerDetails.payment}\n\n`;
+    }
+    text += `Please confirm my order.`;
+    return text;
+}
+
+async function createAndSaveOrderFromCart() {
+    const rawName = (document.getElementById("co-fullname")?.value || "").trim();
+    const rawPhone = (document.getElementById("co-phone")?.value || "").trim();
+    const rawEmail = (document.getElementById("co-email")?.value || "").trim();
+    const rawCity = (document.getElementById("co-city")?.value || "").trim();
+    const rawProvince = (document.getElementById("co-province")?.value || "").trim();
+    const rawPostal = (document.getElementById("co-postal")?.value || "").trim();
+    const rawAddress = (document.getElementById("co-address")?.value || "").trim();
+    const rawInstructions = (document.getElementById("co-instructions")?.value || "").trim();
+    const payment = document.getElementById("co-payment")?.value || "Cash on Delivery (COD)";
 
     const { subtotal, delivery, finalTotal } = calculateCartTotals();
     const orderNumber = "MNZ-" + Math.floor(100000 + Math.random() * 900000);
@@ -1363,14 +1428,14 @@ async function submitOrder() {
     const orderPayload = {
         id: orderNumber,
         orderNumber,
-        customerName: name,
-        customerPhone: phone,
-        customerEmail: email,
-        city,
-        province,
-        postalCode,
-        address,
-        instructions,
+        customerName: rawName || "Guest Customer",
+        customerPhone: rawPhone || "Not provided",
+        customerEmail: rawEmail,
+        city: rawCity || "Pakistan",
+        province: rawProvince,
+        postalCode: rawPostal,
+        address: rawAddress || "Not provided",
+        instructions: rawInstructions,
         paymentMethod: payment,
         paymentStatus: payment.includes("COD") ? "COD Pending" : "Pending Verification",
         orderStatus: "Order Placed",
@@ -1391,7 +1456,6 @@ async function submitOrder() {
         createdAt: Date.now()
     };
 
-    // Save Order to Firebase & Local Cache
     window.allOrders.unshift(orderPayload);
     localStorage.setItem("mnaz_v2_orders", JSON.stringify(window.allOrders));
 
@@ -1403,7 +1467,6 @@ async function submitOrder() {
         }
     }
 
-    // Increment soldQty on ordered products
     for (const item of cart) {
         const prodIdx = (window.allProducts || []).findIndex((p) => p.id === item.id);
         if (prodIdx > -1) {
@@ -1422,37 +1485,97 @@ async function submitOrder() {
     window.onStoreDataUpdated();
     window.onOrdersUpdated();
 
-    // Format WhatsApp Order Message
-    let text = `Assalamualaikum, *New Order Placed at M-Naz Collection* (${orderNumber})\n\n`;
-    cart.forEach((item, i) => {
-        const sub = (Number(item.price) || 0) * (Number(item.qty) || 1);
-        text += `*${i + 1}. ${item.name}* (${item.articleCode || "MNZ"})\n`;
-        text += `   Color: ${item.color} | Size: ${item.size}\n`;
-        text += `   Price: Rs. ${Number(item.price).toLocaleString("en-PK")} x ${item.qty} = Rs. ${sub.toLocaleString("en-PK")}\n\n`;
-    });
+    return {
+        orderPayload,
+        rawDetails: { name: rawName, phone: rawPhone, city: rawCity, address: rawAddress, payment }
+    };
+}
 
-    text += `*Product Subtotal:* Rs. ${subtotal.toLocaleString("en-PK")}\n`;
-    text += `*Delivery Charges:* Rs. ${delivery.toLocaleString("en-PK")}\n`;
-    text += `*Final Total:* Rs. ${finalTotal.toLocaleString("en-PK")}\n\n`;
-    text += `*Customer Delivery Details:*\n`;
-    text += `Name: ${name}\n`;
-    text += `Mobile: ${phone}\n`;
-    if (email) text += `Email: ${email}\n`;
-    text += `Address: ${address}\n`;
-    text += `City: ${city}, ${province}${postalCode ? " (" + postalCode + ")" : ""}\n`;
-    if (instructions) text += `Instructions: ${instructions}\n`;
-    text += `Payment: ${payment}\n\n`;
-    text += `Please confirm my order.`;
+async function submitOrder() {
+    if (cart.length === 0) {
+        showToastNotification("Your shopping bag is empty. Please add an item first.");
+        return;
+    }
 
-    window.open(`https://wa.me/923054590070?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+    const { orderPayload, rawDetails } = await createAndSaveOrderFromCart();
+    const waText = buildOrderWhatsAppMessage(
+        orderPayload.orderNumber,
+        rawDetails,
+        orderPayload.items,
+        orderPayload.subtotal,
+        orderPayload.deliveryCharges,
+        orderPayload.totalAmount
+    );
+    const waUrl = `https://wa.me/923054590070?text=${encodeURIComponent(waText)}`;
 
     cart = [];
     localStorage.removeItem("cart_mnazfabrics_v2");
     updateCartBadge();
     renderCart();
-    closeCheckout();
-    closeCartModal();
-    showToastNotification(`Order ${orderNumber} placed successfully!`);
+
+    const confirmedBox = document.getElementById("checkout-confirmed-box");
+    const formGrid = document.getElementById("checkout-form-grid");
+    if (confirmedBox && formGrid) {
+        formGrid.style.display = "none";
+        confirmedBox.style.display = "block";
+        confirmedBox.innerHTML = `
+            <div class="checkout-confirmed-card">
+                <i class="fa-solid fa-circle-check" style="font-size:48px; color:var(--success); margin-bottom:12px;"></i>
+                <h2 style="font-size:26px; font-weight:700; color:#111111; margin-bottom:6px;">Order Placed Successfully!</h2>
+                <p style="font-size:14px; color:var(--text-muted); margin-bottom:18px;">
+                    Thank you for shopping with M-Naz Collection. Your order number is <strong style="color:#111111;">${orderPayload.orderNumber}</strong>.
+                </p>
+                <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:6px; padding:16px; text-align:left; font-size:13.5px; margin-bottom:20px;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Items:</span><strong>${orderPayload.items.reduce((s, it) => s + it.qty, 0)}</strong></div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Payment:</span><strong>${orderPayload.paymentMethod}</strong></div>
+                    <div style="display:flex; justify-content:space-between; font-size:16px; padding-top:8px; border-top:1px solid var(--border);"><span>Total Amount:</span><strong style="color:var(--gold);">Rs. ${orderPayload.totalAmount.toLocaleString("en-PK")}</strong></div>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:center;">
+                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp" style="padding:12px 20px;">
+                        <i class="fa-brands fa-whatsapp"></i> Confirm on WhatsApp
+                    </a>
+                    <a href="index.html#products" class="btn-action" style="padding:12px 20px;">
+                        Continue Shopping
+                    </a>
+                </div>
+            </div>`;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+        closeCheckout();
+        closeCartModal();
+        window.open(waUrl, "_blank", "noopener,noreferrer");
+    }
+
+    showToastNotification(`Order ${orderPayload.orderNumber} placed successfully!`);
+}
+
+async function submitWhatsAppCartOrder() {
+    if (cart.length === 0) {
+        showToastNotification("Your shopping bag is empty. Please add an item first.");
+        return;
+    }
+
+    const { orderPayload, rawDetails } = await createAndSaveOrderFromCart();
+    const waText = buildOrderWhatsAppMessage(
+        orderPayload.orderNumber,
+        rawDetails,
+        orderPayload.items,
+        orderPayload.subtotal,
+        orderPayload.deliveryCharges,
+        orderPayload.totalAmount
+    );
+    const waUrl = `https://wa.me/923054590070?text=${encodeURIComponent(waText)}`;
+
+    cart = [];
+    localStorage.removeItem("cart_mnazfabrics_v2");
+    updateCartBadge();
+    renderCart();
+
+    const popup = window.open(waUrl, "_blank", "noopener,noreferrer");
+    if (!popup) {
+        window.location.href = waUrl;
+    }
+    showToastNotification(`Order ${orderPayload.orderNumber} ready on WhatsApp!`);
 }
 
 // --- 9. CONTACT FORM TO WHATSAPP ---
@@ -2712,7 +2835,7 @@ function printOrderInvoice(orderId) {
     body.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:16px;">
             <div>
-                <h2 style="font-family:'Cormorant Garamond', serif; color:var(--gold); font-size:28px;">M-Naz Collection — Invoice</h2>
+                <h2 style="font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; color:var(--gold); font-size:26px;">M-Naz Collection — Invoice</h2>
                 <p style="font-size:12px; color:var(--text-dim);">Website: mnazcollection.com | WhatsApp: 0305-4590070</p>
             </div>
             <div style="text-align:right;">
@@ -3603,3 +3726,5 @@ window.toggleHeaderSearch = toggleHeaderSearch;
 window.openProductPage = openProductPage;
 window.filterReviewsPage = filterReviewsPage;
 window.submitCustomerReview = submitCustomerReview;
+window.submitWhatsAppCartOrder = submitWhatsAppCartOrder;
+window.renderCheckoutPage = renderCheckoutPage;

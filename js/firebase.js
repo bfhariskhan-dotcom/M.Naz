@@ -251,7 +251,7 @@ const INITIAL_MNAZ_PRODUCTS = [
 
 const DEFAULT_MNAZ_PRODUCTS = INITIAL_MNAZ_PRODUCTS;
 
-// --- 4. INITIALIZE FIREBASE SERVICES (Firestore, Auth, Storage) ---
+// --- 4. INITIALIZE FIREBASE SERVICES (Auth, Storage & REST-backed Firestore Client) ---
 let db = null;
 let auth = null;
 let storage = null;
@@ -261,23 +261,10 @@ try {
         if (!firebase.apps.length) {
             firebase.initializeApp(firebaseConfig);
         }
-        db = firebase.firestore();
-        if (db && typeof db.settings === "function") {
-            try {
-                // Force HTTP long-polling so WebChannel never hangs for 10s behind proxies or iframes
-                db.settings({
-                    experimentalForceLongPolling: true,
-                    merge: true
-                });
-            } catch (settingsErr) {
-                console.warn("Firestore transport settings notice:", settingsErr);
-            }
-        }
         auth = firebase.auth();
         if (typeof firebase.storage === "function") {
             storage = firebase.storage();
         }
-        window.db = db;
         window.auth = auth;
         window.storage = storage;
     }
@@ -374,7 +361,55 @@ function normalizeProduct(p, index = 0) {
 
 window.allProducts = window.allProducts.map((p, i) => normalizeProduct(p, i));
 
-// Helper to decode Firestore REST value objects when falling back to REST API
+// --- 4B. FIRESTORE REST API ENCODER / DECODER & COMPAT CLIENT ---
+// Uses standard HTTPS fetch() against Cloud Firestore v1 REST API instead of
+// persistent WebChannel Listen/Write streams, preventing 10-second streaming
+// timeouts behind proxies, iframes, and mobile networks.
+const FIRESTORE_DOC_ROOT = `projects/${firebaseConfig.projectId}/databases/(default)/documents`;
+const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/${FIRESTORE_DOC_ROOT}`;
+
+function formatFirestoreFieldPath(key) {
+    return /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ? key : "`" + String(key).replace(/`/g, "\\`") + "`";
+}
+
+function encodeFirestoreRestValue(val) {
+    if (val === null || val === undefined) return { nullValue: null };
+    if (typeof val === "boolean") return { booleanValue: val };
+    if (typeof val === "number") {
+        if (!Number.isFinite(val)) return { nullValue: null };
+        if (Number.isInteger(val)) return { integerValue: String(val) };
+        return { doubleValue: val };
+    }
+    if (typeof val === "string") return { stringValue: val };
+    if (val instanceof Date) return { timestampValue: val.toISOString() };
+    if (Array.isArray(val)) {
+        return {
+            arrayValue: {
+                values: val.filter((v) => v !== undefined).map(encodeFirestoreRestValue)
+            }
+        };
+    }
+    if (typeof val === "object") {
+        return {
+            mapValue: {
+                fields: encodeFirestoreFields(val)
+            }
+        };
+    }
+    return { stringValue: String(val) };
+}
+
+function encodeFirestoreFields(obj) {
+    const fields = {};
+    if (!obj || typeof obj !== "object") return fields;
+    Object.keys(obj).forEach((k) => {
+        if (obj[k] !== undefined) {
+            fields[k] = encodeFirestoreRestValue(obj[k]);
+        }
+    });
+    return fields;
+}
+
 function decodeFirestoreRestValue(val) {
     if (!val || typeof val !== "object") return val;
     if ("stringValue" in val) return val.stringValue;
@@ -399,171 +434,373 @@ function decodeFirestoreRestValue(val) {
     return null;
 }
 
-function decodeFirestoreRestDoc(doc) {
+function decodeFirestoreFields(doc) {
     const out = {};
-    const fields = doc.fields || {};
+    const fields = (doc && doc.fields) || {};
     Object.keys(fields).forEach((k) => {
         out[k] = decodeFirestoreRestValue(fields[k]);
     });
-    if (doc.name) {
+    return out;
+}
+
+function decodeFirestoreRestDoc(doc) {
+    const out = decodeFirestoreFields(doc);
+    if (doc && doc.name) {
         const parts = doc.name.split("/");
-        out.id = parts[parts.length - 1];
+        out.id = decodeURIComponent(parts[parts.length - 1]);
     }
     return out;
 }
 
-async function syncFirestoreRestFallback() {
-    if (window.firebaseProductsLoaded) return;
-    const baseUrl = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents`;
-    try {
-        const [prodRes, catRes] = await Promise.all([
-            fetch(`${baseUrl}/${PRODUCTS_COLLECTION}?pageSize=100`),
-            fetch(`${baseUrl}/${CATEGORIES_COLLECTION}?pageSize=50`)
-        ]);
-        if (catRes.ok) {
-            const catJson = await catRes.json();
-            if (Array.isArray(catJson.documents) && catJson.documents.length > 0) {
-                const loadedCats = catJson.documents.map(decodeFirestoreRestDoc);
-                loadedCats.forEach((d) => {
-                    if (d.sortOrder === undefined) d.sortOrder = 999;
-                });
-                loadedCats.sort((a, b) => a.sortOrder - b.sortOrder);
-                window.allCategories = loadedCats;
-                localStorage.setItem("mnaz_v2_categories", JSON.stringify(loadedCats));
-                if (typeof window.onCategoriesUpdated === "function") window.onCategoriesUpdated();
-            }
-        }
-        if (prodRes.ok) {
-            const prodJson = await prodRes.json();
-            if (Array.isArray(prodJson.documents)) {
-                const loadedProds = prodJson.documents.map((doc, idx) =>
-                    normalizeProduct(decodeFirestoreRestDoc(doc), idx)
-                );
-                loadedProds.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-                window.allProducts = loadedProds;
-                localStorage.setItem("mnaz_v2_products", JSON.stringify(loadedProds));
-                window.firebaseProductsLoaded = true;
-                if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
-            }
-        }
-    } catch (restErr) {
-        console.warn("Firestore REST sync notice:", restErr.message || restErr);
+async function getFirestoreRestHeaders(includeJsonContentType = false) {
+    const headers = {
+        "x-goog-api-key": firebaseConfig.apiKey
+    };
+    if (includeJsonContentType) {
+        headers["Content-Type"] = "application/json";
     }
+    try {
+        if (auth && auth.currentUser && typeof auth.currentUser.getIdToken === "function") {
+            const token = await auth.currentUser.getIdToken();
+            if (token) {
+                headers["Authorization"] = `Bearer ${token}`;
+            }
+        }
+    } catch (_) {}
+    return headers;
 }
 
-// --- 5. REAL-TIME FIREBASE LISTENERS ---
-function initFirebaseListeners() {
-    if (!db) {
-        console.warn("Firebase Firestore not initialized. Using cached data.");
-        if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
-        return;
+async function parseFirestoreRestError(res) {
+    let message = `Firestore HTTP ${res.status}`;
+    let statusText = "";
+    try {
+        const json = await res.json();
+        if (json && json.error) {
+            message = json.error.message || message;
+            statusText = json.error.status || "";
+        }
+    } catch (_) {}
+    const err = new Error(message);
+    if (res.status === 403 || statusText === "PERMISSION_DENIED") {
+        err.code = "permission-denied";
+    } else if (res.status === 404 || statusText === "NOT_FOUND") {
+        err.code = "not-found";
+    } else if (res.status === 401 || statusText === "UNAUTHENTICATED") {
+        err.code = "unauthenticated";
+    } else {
+        err.code = "unavailable";
+    }
+    return err;
+}
+
+async function fetchCollectionViaRest(collectionName, pageSize = 100) {
+    const headers = await getFirestoreRestHeaders(false);
+    const docs = [];
+    let pageToken = "";
+    do {
+        const qs = new URLSearchParams({ pageSize: String(pageSize) });
+        if (pageToken) qs.set("pageToken", pageToken);
+        const res = await fetch(`${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}?${qs.toString()}`, {
+            headers,
+            cache: "no-store"
+        });
+        if (res.status === 404) break;
+        if (!res.ok) throw await parseFirestoreRestError(res);
+        const json = await res.json();
+        if (Array.isArray(json.documents)) {
+            docs.push(...json.documents);
+        }
+        pageToken = json.nextPageToken || "";
+    } while (pageToken);
+    return docs;
+}
+
+function createFirestoreRestClient() {
+    function makeDocRef(collectionName, docId) {
+        const safeCol = encodeURIComponent(collectionName);
+        const safeId = encodeURIComponent(docId);
+        const docUrl = `${FIRESTORE_REST_BASE}/${safeCol}/${safeId}`;
+        const resourcePath = `${FIRESTORE_DOC_ROOT}/${collectionName}/${docId}`;
+
+        return {
+            id: docId,
+            _collection: collectionName,
+            _resourcePath: resourcePath,
+            async get() {
+                const headers = await getFirestoreRestHeaders(false);
+                const res = await fetch(docUrl, { headers, cache: "no-store" });
+                if (res.status === 404) {
+                    return { exists: false, id: docId, data: () => undefined };
+                }
+                if (!res.ok) throw await parseFirestoreRestError(res);
+                const json = await res.json();
+                const parsed = decodeFirestoreFields(json);
+                return { exists: true, id: docId, data: () => parsed };
+            },
+            async set(data, options) {
+                const fields = encodeFirestoreFields(data);
+                const qs = new URLSearchParams();
+                if (options && options.merge) {
+                    Object.keys(fields).forEach((k) => {
+                        qs.append("updateMask.fieldPaths", formatFirestoreFieldPath(k));
+                    });
+                }
+                const queryStr = qs.toString();
+                const url = queryStr ? `${docUrl}?${queryStr}` : docUrl;
+                const headers = await getFirestoreRestHeaders(true);
+                const res = await fetch(url, {
+                    method: "PATCH",
+                    headers,
+                    body: JSON.stringify({ fields })
+                });
+                if (!res.ok) throw await parseFirestoreRestError(res);
+                return true;
+            },
+            async update(data) {
+                const fields = encodeFirestoreFields(data);
+                const keys = Object.keys(fields);
+                if (keys.length === 0) return true;
+                const qs = new URLSearchParams();
+                qs.set("currentDocument.exists", "true");
+                keys.forEach((k) => {
+                    qs.append("updateMask.fieldPaths", formatFirestoreFieldPath(k));
+                });
+                const headers = await getFirestoreRestHeaders(true);
+                const res = await fetch(`${docUrl}?${qs.toString()}`, {
+                    method: "PATCH",
+                    headers,
+                    body: JSON.stringify({ fields })
+                });
+                if (!res.ok) throw await parseFirestoreRestError(res);
+                return true;
+            },
+            async delete() {
+                const headers = await getFirestoreRestHeaders(false);
+                const res = await fetch(docUrl, {
+                    method: "DELETE",
+                    headers
+                });
+                if (res.status === 404) return true;
+                if (!res.ok) throw await parseFirestoreRestError(res);
+                return true;
+            }
+        };
     }
 
+    return {
+        collection(collectionName) {
+            return {
+                doc(docId) {
+                    return makeDocRef(collectionName, docId);
+                },
+                async get() {
+                    const rawDocs = await fetchCollectionViaRest(collectionName, 100);
+                    const docs = rawDocs.map((raw) => {
+                        const parts = (raw.name || "").split("/");
+                        const id = decodeURIComponent(parts[parts.length - 1] || "");
+                        const parsed = decodeFirestoreFields(raw);
+                        return { id, exists: true, data: () => parsed };
+                    });
+                    return {
+                        empty: docs.length === 0,
+                        size: docs.length,
+                        docs,
+                        forEach(cb) {
+                            docs.forEach(cb);
+                        }
+                    };
+                }
+            };
+        },
+        batch() {
+            const writes = [];
+            return {
+                set(docRef, data, options) {
+                    const fields = encodeFirestoreFields(data);
+                    const write = {
+                        update: {
+                            name: docRef._resourcePath,
+                            fields
+                        }
+                    };
+                    if (options && options.merge) {
+                        write.updateMask = {
+                            fieldPaths: Object.keys(fields).map(formatFirestoreFieldPath)
+                        };
+                    }
+                    writes.push(write);
+                },
+                update(docRef, data) {
+                    const fields = encodeFirestoreFields(data);
+                    const keys = Object.keys(fields);
+                    if (keys.length === 0) return;
+                    writes.push({
+                        update: {
+                            name: docRef._resourcePath,
+                            fields
+                        },
+                        updateMask: {
+                            fieldPaths: keys.map(formatFirestoreFieldPath)
+                        },
+                        currentDocument: { exists: true }
+                    });
+                },
+                delete(docRef) {
+                    writes.push({
+                        delete: docRef._resourcePath
+                    });
+                },
+                async commit() {
+                    if (writes.length === 0) return true;
+                    const headers = await getFirestoreRestHeaders(true);
+                    const res = await fetch(`${FIRESTORE_REST_BASE}:commit`, {
+                        method: "POST",
+                        headers,
+                        body: JSON.stringify({ writes })
+                    });
+                    if (!res.ok) throw await parseFirestoreRestError(res);
+                    return true;
+                }
+            };
+        }
+    };
+}
+
+db = createFirestoreRestClient();
+window.db = db;
+
+function isAdminContext() {
+    if (typeof document !== "undefined" && document.getElementById("admin-view")) return true;
+    if (typeof window !== "undefined" && window.location && window.location.pathname.includes("admin")) return true;
+    return false;
+}
+
+let __mnazSyncInFlight = null;
+
+async function syncFirestoreFromRest(options = {}) {
+    if (__mnazSyncInFlight) return __mnazSyncInFlight;
+
+    const includeOrders = options.includeOrders !== undefined ? Boolean(options.includeOrders) : isAdminContext();
+
+    __mnazSyncInFlight = (async () => {
+        try {
+            const tasks = [
+                fetchCollectionViaRest(CATEGORIES_COLLECTION, 50)
+                    .then((rawCats) => {
+                        if (rawCats.length > 0) {
+                            const loadedCats = rawCats.map(decodeFirestoreRestDoc);
+                            loadedCats.forEach((d) => {
+                                if (d.sortOrder === undefined) d.sortOrder = 999;
+                            });
+                            loadedCats.sort((a, b) => a.sortOrder - b.sortOrder);
+                            window.allCategories = loadedCats;
+                            localStorage.setItem("mnaz_v2_categories", JSON.stringify(loadedCats));
+                            if (typeof window.onCategoriesUpdated === "function") window.onCategoriesUpdated();
+                        } else {
+                            seedDefaultCategoriesToFirebase();
+                            if (typeof window.onCategoriesUpdated === "function") window.onCategoriesUpdated();
+                        }
+                    })
+                    .catch(() => {
+                        if (typeof window.onCategoriesUpdated === "function") window.onCategoriesUpdated();
+                    }),
+
+                fetchCollectionViaRest(PRODUCTS_COLLECTION, 100)
+                    .then((rawProds) => {
+                        const loadedProds = rawProds.map((doc, idx) =>
+                            normalizeProduct(decodeFirestoreRestDoc(doc), idx)
+                        );
+                        loadedProds.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+                        window.allProducts = loadedProds;
+                        localStorage.setItem("mnaz_v2_products", JSON.stringify(loadedProds));
+                        window.firebaseProductsLoaded = true;
+                        if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
+                    })
+                    .catch((err) => {
+                        window.firebaseProductsError = err && err.message ? err.message : "Sync unavailable";
+                        if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
+                    }),
+
+                db.collection(SETTINGS_COLLECTION)
+                    .doc("general")
+                    .get()
+                    .then((docSnap) => {
+                        if (docSnap.exists) {
+                            window.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...docSnap.data() };
+                            localStorage.setItem("mnaz_v2_settings", JSON.stringify(window.siteSettings));
+                            if (typeof window.onSiteSettingsUpdated === "function") window.onSiteSettingsUpdated();
+                        }
+                    })
+                    .catch(() => {})
+            ];
+
+            if (includeOrders) {
+                tasks.push(
+                    fetchCollectionViaRest(ORDERS_COLLECTION, 100)
+                        .then((rawOrders) => {
+                            const loadedOrders = rawOrders.map(decodeFirestoreRestDoc);
+                            loadedOrders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                            window.allOrders = loadedOrders;
+                            localStorage.setItem("mnaz_v2_orders", JSON.stringify(loadedOrders));
+                            if (typeof window.onOrdersUpdated === "function") window.onOrdersUpdated();
+                        })
+                        .catch(() => {
+                            if (typeof window.onOrdersUpdated === "function") window.onOrdersUpdated();
+                        })
+                );
+            }
+
+            await Promise.all(tasks);
+        } finally {
+            __mnazSyncInFlight = null;
+        }
+    })();
+
+    return __mnazSyncInFlight;
+}
+
+async function syncFirestoreRestFallback() {
+    return syncFirestoreFromRest();
+}
+
+window.refreshStoreFromFirestore = syncFirestoreFromRest;
+
+// --- 5. FIREBASE DATA INITIALIZATION & SYNC ---
+function initFirebaseListeners() {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
         if (!window.__mnazOnlineListenerAdded) {
             window.__mnazOnlineListenerAdded = true;
             window.addEventListener("online", () => {
-                initFirebaseListeners();
+                syncFirestoreFromRest();
             }, { once: true });
         }
         if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
         return;
     }
 
+    syncFirestoreFromRest();
+
     if (window.__mnazListenersInitialized) return;
     window.__mnazListenersInitialized = true;
 
-    // 1. Categories Listener
-    db.collection(CATEGORIES_COLLECTION).onSnapshot(
-        (snap) => {
-            if (!snap.empty) {
-                const loadedCats = [];
-                snap.forEach((doc) => {
-                    const d = doc.data();
-                    d.id = doc.id;
-                    if (d.sortOrder === undefined) d.sortOrder = 999;
-                    loadedCats.push(d);
-                });
-                loadedCats.sort((a, b) => a.sortOrder - b.sortOrder);
-                window.allCategories = loadedCats;
-                localStorage.setItem("mnaz_v2_categories", JSON.stringify(loadedCats));
-            } else if (!snap.metadata || !snap.metadata.fromCache) {
-                seedDefaultCategoriesToFirebase();
+    // Keep admin dashboard fresh without opening long-lived WebChannel streams
+    if (isAdminContext()) {
+        setInterval(() => {
+            if (typeof document === "undefined" || document.visibilityState === "visible") {
+                if (typeof navigator === "undefined" || navigator.onLine !== false) {
+                    syncFirestoreFromRest({ includeOrders: true });
+                }
             }
-            if (typeof window.onCategoriesUpdated === "function") window.onCategoriesUpdated();
-        },
-        (err) => {
-            console.warn("Categories listener notice:", err.message);
-            if (typeof window.onCategoriesUpdated === "function") window.onCategoriesUpdated();
-        }
-    );
+        }, 25000);
+    }
 
-    // 2. Products Listener (Pure Firestore data — does not force fake demo items)
-    db.collection(PRODUCTS_COLLECTION).onSnapshot(
-        (snap) => {
-            if (snap.empty && snap.metadata && snap.metadata.fromCache) {
-                return;
+    if (typeof window !== "undefined") {
+        window.addEventListener("focus", () => {
+            if (typeof navigator === "undefined" || navigator.onLine !== false) {
+                syncFirestoreFromRest();
             }
-            const loadedProds = [];
-            let idx = 0;
-            snap.forEach((doc) => {
-                const d = doc.data();
-                d.id = doc.id;
-                loadedProds.push(normalizeProduct(d, idx++));
-            });
-            loadedProds.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-            window.allProducts = loadedProds;
-            localStorage.setItem("mnaz_v2_products", JSON.stringify(loadedProds));
-            window.firebaseProductsLoaded = true;
-            if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
-        },
-        (err) => {
-            console.warn("Products Firestore listener notice:", err.message);
-            window.firebaseProductsError = err.message;
-            syncFirestoreRestFallback();
-            if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
-        }
-    );
-
-    // 3. Orders Listener
-    db.collection(ORDERS_COLLECTION).onSnapshot(
-        (snap) => {
-            if (!snap.empty) {
-                const loadedOrders = [];
-                snap.forEach((doc) => {
-                    const d = doc.data();
-                    d.id = doc.id;
-                    loadedOrders.push(d);
-                });
-                loadedOrders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-                window.allOrders = loadedOrders;
-                localStorage.setItem("mnaz_v2_orders", JSON.stringify(loadedOrders));
-            }
-            if (typeof window.onOrdersUpdated === "function") window.onOrdersUpdated();
-        },
-        (err) => {
-            console.warn("Orders listener notice:", err.message);
-        }
-    );
-
-    // 4. Website Settings Listener
-    db.collection(SETTINGS_COLLECTION).doc("general").onSnapshot(
-        (docSnap) => {
-            if (docSnap.exists) {
-                window.siteSettings = { ...DEFAULT_SITE_SETTINGS, ...docSnap.data() };
-                localStorage.setItem("mnaz_v2_settings", JSON.stringify(window.siteSettings));
-                if (typeof window.onSiteSettingsUpdated === "function") window.onSiteSettingsUpdated();
-            }
-        },
-        () => {}
-    );
-
-    // Safety REST fallback if streaming listener hasn't resolved after 4 seconds
-    setTimeout(() => {
-        if (!window.firebaseProductsLoaded) {
-            syncFirestoreRestFallback();
-        }
-    }, 4000);
+        });
+    }
 }
 
 // --- 6. IMGBB IMAGE UPLOAD API INTEGRATION ---
