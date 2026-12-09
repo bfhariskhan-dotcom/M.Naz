@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Storefront product article item in M-Naz Collection",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique product ID" },
+        "name": { "type": "string", "description": "Product display name" },
+        "articleCode": { "type": "string", "description": "Article / SKU code" },
+        "brand": { "type": "string", "description": "Brand name" },
+        "category": { "type": "string", "description": "Category name" },
+        "price": { "type": "number", "description": "Current effective selling price in PKR" },
+        "regularPrice": { "type": "number", "description": "Original regular price in PKR" },
+        "salePrice": { "type": "number", "description": "Sale price in PKR if discounted" },
+        "oldPrice": { "type": "number", "description": "Strikethrough old price in PKR" },
+        "discountType": { "type": "string", "enum": ["none", "percentage", "fixed"] },
+        "discountValue": { "type": "number" },
+        "colors": { "type": "array" },
+        "sizes": { "type": "array" },
+        "fabric": { "type": "string" },
+        "stockQty": { "type": "number" },
+        "soldQty": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "isNewArrival": { "type": "boolean" },
+        "isSale": { "type": "boolean" },
+        "thumbnail": { "type": "string", "description": "Hosted thumbnail image URL" },
+        "images": { "type": "array", "description": "List of hosted ImgBB product image URLs" },
+        "desc": { "type": "string" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "name", "price", "category", "images", "thumbnail"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category definition",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "image": { "type": "string" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "name"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order record",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "items": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "orderStatus": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["orderNumber", "customerName", "customerPhone", "items", "totalAmount"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "General website and store configuration",
+      "type": "object",
+      "properties": {
+        "deliveryCharges": { "type": "number" },
+        "freeDeliveryThreshold": { "type": "number" },
+        "promoTitle": { "type": "string" },
+        "promoSubtitle": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "contactAddress": { "type": "string" },
+        "businessHours": { "type": "string" },
+        "imgbbApiKey": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      }
+    }
+  },
+  "firestore": {
+    "/mnaz_products/{productId}": {
+      "schema": "Product",
+      "description": "Catalog of all products"
+    },
+    "/mnaz_categories/{categoryId}": {
+      "schema": "Category",
+      "description": "Product categories"
+    },
+    "/mnaz_orders/{orderId}": {
+      "schema": "Order",
+      "description": "Customer orders placed through the website"
+    },
+    "/mnaz_settings/{settingId}": {
+      "schema": "Settings",
+      "description": "Global website configuration"
+    }
+  }
+}

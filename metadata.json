@@ -1,0 +1,6 @@
+{
+  "name": "M.Naz Fabrics | Premium Fabric Collection",
+  "description": "M.Naz Fabrics offers premium unstitched fabrics, cotton, lawn, khaddar, linen, and seasonal collections across Pakistan with easy WhatsApp ordering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
