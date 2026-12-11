@@ -22,6 +22,8 @@ const PRODUCTS_COLLECTION = "mnaz_products";
 const CATEGORIES_COLLECTION = "mnaz_categories";
 const ORDERS_COLLECTION = "mnaz_orders";
 const SETTINGS_COLLECTION = "mnaz_settings";
+const REVIEWS_COLLECTION = "mnaz_reviews";
+window.REVIEWS_COLLECTION = REVIEWS_COLLECTION;
 
 // Brand Constants
 const BRAND_INFO = {
@@ -276,6 +278,8 @@ try {
 window.allProducts = [];
 window.allCategories = [...DEFAULT_MNAZ_CATEGORIES];
 window.allOrders = [];
+window.allReviews = [];
+window.deletedReviewIds = [];
 window.siteSettings = { ...DEFAULT_SITE_SETTINGS };
 
 // Load cached state from localStorage
@@ -303,6 +307,20 @@ try {
         const parsedOrders = JSON.parse(savedOrders);
         if (Array.isArray(parsedOrders)) {
             window.allOrders = parsedOrders;
+        }
+    }
+    const savedReviews = localStorage.getItem("mnaz_v2_reviews");
+    if (savedReviews) {
+        const parsedReviews = JSON.parse(savedReviews);
+        if (Array.isArray(parsedReviews)) {
+            window.allReviews = parsedReviews;
+        }
+    }
+    const savedDeletedReviews = localStorage.getItem("mnaz_v2_deleted_reviews");
+    if (savedDeletedReviews) {
+        const parsedDeleted = JSON.parse(savedDeletedReviews);
+        if (Array.isArray(parsedDeleted)) {
+            window.deletedReviewIds = parsedDeleted;
         }
     }
     const savedSettings = localStorage.getItem("mnaz_v2_settings");
@@ -731,7 +749,29 @@ async function syncFirestoreFromRest(options = {}) {
                             if (typeof window.onSiteSettingsUpdated === "function") window.onSiteSettingsUpdated();
                         }
                     })
-                    .catch(() => {})
+                    .catch(() => {}),
+
+                fetchCollectionViaRest(REVIEWS_COLLECTION, 100)
+                    .then((rawReviews) => {
+                        const deletedIds = new Set(window.deletedReviewIds || []);
+                        const cloudReviews = rawReviews
+                            .map(decodeFirestoreRestDoc)
+                            .filter((r) => r && r.id && !deletedIds.has(r.id))
+                            .map((r) => ({ ...r, syncedToCloud: true }));
+                        const cloudIds = new Set(cloudReviews.map((r) => r.id));
+                        const pendingLocalReviews = (window.allReviews || []).filter(
+                            (r) => r && r.id && r.localOnly && !cloudIds.has(r.id) && !deletedIds.has(r.id)
+                        );
+                        const mergedReviews = [...pendingLocalReviews, ...cloudReviews].sort(
+                            (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
+                        );
+                        window.allReviews = mergedReviews;
+                        localStorage.setItem("mnaz_v2_reviews", JSON.stringify(mergedReviews));
+                        if (typeof window.onReviewsUpdated === "function") window.onReviewsUpdated();
+                    })
+                    .catch(() => {
+                        if (typeof window.onReviewsUpdated === "function") window.onReviewsUpdated();
+                    })
             ];
 
             if (includeOrders) {

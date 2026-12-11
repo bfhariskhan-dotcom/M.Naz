@@ -20,6 +20,11 @@ service cloud.firestore {
     match /mnaz_orders/{orderId} {
       allow read, write: if true;
     }
+
+    // Reviews Collection: Public read and write for customer reviews and moderation
+    match /mnaz_reviews/{reviewId} {
+      allow read, write: if true;
+    }
   }
 }
 

@@ -1,8 +1,27 @@
+import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 
+function copyLegacyScriptsPlugin() {
+  return {
+    name: 'copy-legacy-scripts',
+    closeBundle() {
+      const distJsDir = path.resolve(__dirname, 'dist', 'js');
+      fs.mkdirSync(distJsDir, { recursive: true });
+      ['firebase.js', 'script.js'].forEach((file) => {
+        const srcPath = path.resolve(__dirname, 'js', file);
+        const destPath = path.resolve(distJsDir, file);
+        if (fs.existsSync(srcPath)) {
+          fs.copyFileSync(srcPath, destPath);
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
+    plugins: [copyLegacyScriptsPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
@@ -21,6 +40,7 @@ export default defineConfig(() => {
           privacy: path.resolve(__dirname, 'privacy.html'),
           terms: path.resolve(__dirname, 'terms.html'),
           admin: path.resolve(__dirname, 'admin.html'),
+          adminSub: path.resolve(__dirname, 'admin/index.html'),
         },
       },
     },

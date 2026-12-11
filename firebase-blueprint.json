@@ -79,6 +79,21 @@
         "imgbbApiKey": { "type": "string" },
         "updatedAt": { "type": "number" }
       }
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer review submitted on the storefront",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "city": { "type": "string" },
+        "category": { "type": "string" },
+        "rating": { "type": "number" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "name", "rating", "text"]
     }
   },
   "firestore": {
@@ -97,6 +112,10 @@
     "/mnaz_settings/{settingId}": {
       "schema": "Settings",
       "description": "Global website configuration"
+    },
+    "/mnaz_reviews/{reviewId}": {
+      "schema": "Review",
+      "description": "Customer reviews and testimonials"
     }
   }
 }

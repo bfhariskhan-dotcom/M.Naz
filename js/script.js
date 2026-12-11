@@ -288,6 +288,7 @@ function closeMenu() {
 // --- 4. WHATSAPP ORDER / INQUIRY INTEGRATION ---
 function buildProductShareLink(productId) {
     const baseDir = window.location.origin + window.location.pathname.replace(/\/[^/]*$/, "/");
+    if (!productId) return `${baseDir}index.html#products`;
     return `${baseDir}product.html?id=${encodeURIComponent(productId)}`;
 }
 
@@ -425,7 +426,7 @@ function renderFrontendCategories() {
         ["spotlight-2piece-img", "2-piece"],
         ["spotlight-3piece-img", "3-piece"],
         ["col-women-img", "women"],
-        ["col-men-img", "men"],
+        ["col-unstitched-img", "unstitched"],
         ["col-kids-img", "kids"],
         ["col-new-img", "new arrivals"]
     ];
@@ -1552,12 +1553,24 @@ function removeFromCart(index) {
 }
 
 function openCartCheckout() {
-    if (cart.length === 0) {
+    if (!Array.isArray(cart) || cart.length === 0) {
+        try {
+            const stored = JSON.parse(localStorage.getItem("cart_mnazfabrics_v2") || "[]");
+            if (Array.isArray(stored) && stored.length > 0) {
+                cart = stored;
+            }
+        } catch (_) {}
+    }
+    if (!cart || cart.length === 0) {
         showToastNotification("Please add fabric items to your bag first.");
         return;
     }
+    try {
+        localStorage.setItem("cart_mnazfabrics_v2", JSON.stringify(cart));
+    } catch (_) {}
     closeCartModal();
-    window.location.href = "checkout.html";
+    const target = window.location.pathname.includes("/admin/") ? "../checkout.html" : "checkout.html";
+    window.location.assign(target);
 }
 
 function closeCheckout() {
@@ -1618,12 +1631,20 @@ function renderCheckoutPage() {
 }
 
 function buildOrderWhatsAppMessage(orderNumber, customerDetails, itemsList, subtotal, delivery, finalTotal) {
-    let text = `Assalamualaikum, *New Order at M-Naz Collection*${orderNumber ? " (" + orderNumber + ")" : ""}\n\n`;
+    let text = `Assalamualaikum M-Naz Collection, mujhe yeh order place / inquire karna hai${orderNumber ? " (" + orderNumber + ")" : ""}:\n\n`;
     itemsList.forEach((item, i) => {
-        const sub = (Number(item.price) || 0) * (Number(item.qty) || 1);
-        text += `*${i + 1}. ${item.name}* (${item.articleCode || "MNZ"})\n`;
-        text += `   Color: ${item.color || "Standard"} | Size: ${item.size || "Standard"}\n`;
-        text += `   Price: Rs. ${Number(item.price).toLocaleString("en-PK")} x ${item.qty} = Rs. ${sub.toLocaleString("en-PK")}\n\n`;
+        const unitPrice = Number(item.price) || 0;
+        const qty = Number(item.qty) || 1;
+        const sub = unitPrice * qty;
+        const link = buildProductShareLink(item.id);
+        text += `${i + 1}.\n`;
+        text += `*Product Name:* ${item.name || "M-Naz Collection Suit"}\n`;
+        text += `*Article Code:* ${item.articleCode || "MNZ"}\n`;
+        text += `*Price:* Rs. ${unitPrice.toLocaleString("en-PK")}\n`;
+        text += `*Selected Color:* ${item.color || "Standard"}\n`;
+        text += `*Selected Size:* ${item.size || "Standard"}\n`;
+        text += `*Quantity:* ${qty} (Item Total: Rs. ${sub.toLocaleString("en-PK")})\n`;
+        text += `*Product Link:* ${link}\n\n`;
     });
 
     text += `*Subtotal:* Rs. ${subtotal.toLocaleString("en-PK")}\n`;
@@ -1688,126 +1709,200 @@ async function createAndSaveOrderFromCart() {
         createdAt: Date.now()
     };
 
+    window.allOrders = Array.isArray(window.allOrders) ? window.allOrders : [];
     window.allOrders.unshift(orderPayload);
     localStorage.setItem("mnaz_v2_orders", JSON.stringify(window.allOrders));
 
-    if (db) {
+    const firestoreDb = window.db || (typeof db !== "undefined" ? db : null);
+    let firebaseSynced = false;
+    let firebaseError = null;
+
+    if (firestoreDb) {
         try {
-            await db.collection(ORDERS_COLLECTION).doc(orderNumber).set(orderPayload);
+            await firestoreDb.collection(ORDERS_COLLECTION).doc(orderNumber).set(orderPayload);
+            firebaseSynced = true;
         } catch (e) {
-            console.warn("Order saved locally; Firestore sync notice:", e.message);
+            firebaseError = e && e.message ? e.message : "Could not sync to Firestore";
+            console.warn("Order saved locally; Firestore sync notice:", firebaseError);
         }
     }
 
+    const stockUpdateTasks = [];
     for (const item of cart) {
         const prodIdx = (window.allProducts || []).findIndex((p) => p.id === item.id);
         if (prodIdx > -1) {
             const currentSold = Number(window.allProducts[prodIdx].soldQty || 0);
             const newSold = currentSold + (Number(item.qty) || 1);
             window.allProducts[prodIdx].soldQty = newSold;
-            if (db) {
-                db.collection(PRODUCTS_COLLECTION)
-                    .doc(item.id)
-                    .update({ soldQty: newSold })
-                    .catch(() => {});
+            if (firestoreDb) {
+                stockUpdateTasks.push(
+                    firestoreDb.collection(PRODUCTS_COLLECTION)
+                        .doc(item.id)
+                        .update({ soldQty: newSold })
+                        .catch(() => {})
+                );
             }
         }
     }
+    if (stockUpdateTasks.length > 0) {
+        await Promise.allSettled(stockUpdateTasks);
+    }
     localStorage.setItem("mnaz_v2_products", JSON.stringify(window.allProducts));
-    window.onStoreDataUpdated();
-    window.onOrdersUpdated();
+    if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
+    if (typeof window.onOrdersUpdated === "function") window.onOrdersUpdated();
 
     return {
         orderPayload,
-        rawDetails: { name: rawName, phone: rawPhone, city: rawCity, address: rawAddress, payment }
+        rawDetails: { name: rawName, phone: rawPhone, city: rawCity, address: rawAddress, payment },
+        firebaseSynced,
+        firebaseError
     };
 }
 
+function renderOrderConfirmedState(orderPayload, waUrl, firebaseSynced, subtitleNote = "") {
+    const confirmedBox = document.getElementById("checkout-confirmed-box");
+    const formGrid = document.getElementById("checkout-form-grid");
+    if (!confirmedBox || !formGrid) return false;
+
+    const totalQty = orderPayload.items.reduce((s, it) => s + (Number(it.qty) || 1), 0);
+    const syncNote = firebaseSynced
+        ? ""
+        : `<p style="font-size:12px; color:#B45309; background:#FFFBEB; border:1px solid #FDE68A; border-radius:6px; padding:8px 12px; margin-bottom:14px;">Order saved locally. Tap "Confirm on WhatsApp" below so our team can confirm your parcel immediately.</p>`;
+
+    formGrid.style.display = "none";
+    confirmedBox.style.display = "block";
+    confirmedBox.innerHTML = `
+        <div class="checkout-confirmed-card">
+            <i class="fa-solid fa-circle-check" style="font-size:48px; color:var(--success); margin-bottom:12px;"></i>
+            <h2 style="font-size:26px; font-weight:700; color:#111111; margin-bottom:6px;">Order Placed Successfully!</h2>
+            <p style="font-size:14px; color:var(--text-muted); margin-bottom:16px;">
+                Thank you for shopping with M-Naz Collection. Your order number is <strong style="color:#111111;">${orderPayload.orderNumber}</strong>.${subtitleNote ? " " + subtitleNote : ""}
+            </p>
+            ${syncNote}
+            <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:6px; padding:16px; text-align:left; font-size:13.5px; margin-bottom:20px;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Items:</span><strong>${totalQty}</strong></div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Payment:</span><strong>${orderPayload.paymentMethod}</strong></div>
+                <div style="display:flex; justify-content:space-between; font-size:16px; padding-top:8px; border-top:1px solid var(--border);"><span>Total Amount:</span><strong style="color:var(--gold);">Rs. ${orderPayload.totalAmount.toLocaleString("en-PK")}</strong></div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:center;">
+                <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp" style="padding:12px 20px;">
+                    <i class="fa-brands fa-whatsapp"></i> Confirm on WhatsApp
+                </a>
+                <a href="index.html#products" class="btn-action" style="padding:12px 20px;">
+                    Continue Shopping
+                </a>
+            </div>
+        </div>`;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return true;
+}
+
 async function submitOrder() {
+    if (window.__mnazOrderSubmitting) return;
     if (cart.length === 0) {
         showToastNotification("Your shopping bag is empty. Please add an item first.");
         return;
     }
 
-    const { orderPayload, rawDetails } = await createAndSaveOrderFromCart();
-    const waText = buildOrderWhatsAppMessage(
-        orderPayload.orderNumber,
-        rawDetails,
-        orderPayload.items,
-        orderPayload.subtotal,
-        orderPayload.deliveryCharges,
-        orderPayload.totalAmount
-    );
-    const waUrl = `https://wa.me/923054590070?text=${encodeURIComponent(waText)}`;
-
-    cart = [];
-    localStorage.removeItem("cart_mnazfabrics_v2");
-    updateCartBadge();
-    renderCart();
-
-    const confirmedBox = document.getElementById("checkout-confirmed-box");
-    const formGrid = document.getElementById("checkout-form-grid");
-    if (confirmedBox && formGrid) {
-        formGrid.style.display = "none";
-        confirmedBox.style.display = "block";
-        confirmedBox.innerHTML = `
-            <div class="checkout-confirmed-card">
-                <i class="fa-solid fa-circle-check" style="font-size:48px; color:var(--success); margin-bottom:12px;"></i>
-                <h2 style="font-size:26px; font-weight:700; color:#111111; margin-bottom:6px;">Order Placed Successfully!</h2>
-                <p style="font-size:14px; color:var(--text-muted); margin-bottom:18px;">
-                    Thank you for shopping with M-Naz Collection. Your order number is <strong style="color:#111111;">${orderPayload.orderNumber}</strong>.
-                </p>
-                <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:6px; padding:16px; text-align:left; font-size:13.5px; margin-bottom:20px;">
-                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Items:</span><strong>${orderPayload.items.reduce((s, it) => s + it.qty, 0)}</strong></div>
-                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Payment:</span><strong>${orderPayload.paymentMethod}</strong></div>
-                    <div style="display:flex; justify-content:space-between; font-size:16px; padding-top:8px; border-top:1px solid var(--border);"><span>Total Amount:</span><strong style="color:var(--gold);">Rs. ${orderPayload.totalAmount.toLocaleString("en-PK")}</strong></div>
-                </div>
-                <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:center;">
-                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp" style="padding:12px 20px;">
-                        <i class="fa-brands fa-whatsapp"></i> Confirm on WhatsApp
-                    </a>
-                    <a href="index.html#products" class="btn-action" style="padding:12px 20px;">
-                        Continue Shopping
-                    </a>
-                </div>
-            </div>`;
-        window.scrollTo({ top: 0, behavior: "smooth" });
-    } else {
-        closeCheckout();
-        closeCartModal();
-        window.open(waUrl, "_blank", "noopener,noreferrer");
+    const placeBtn = document.querySelector(".checkout-btn-place");
+    const waBtn = document.querySelector(".checkout-btn-wa");
+    const origPlaceHtml = placeBtn ? placeBtn.innerHTML : "Place Order";
+    window.__mnazOrderSubmitting = true;
+    if (placeBtn) {
+        placeBtn.disabled = true;
+        placeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving Order...';
     }
+    if (waBtn) waBtn.disabled = true;
 
-    showToastNotification(`Order ${orderPayload.orderNumber} placed successfully!`);
+    try {
+        const { orderPayload, rawDetails, firebaseSynced } = await createAndSaveOrderFromCart();
+        const waText = buildOrderWhatsAppMessage(
+            orderPayload.orderNumber,
+            rawDetails,
+            orderPayload.items,
+            orderPayload.subtotal,
+            orderPayload.deliveryCharges,
+            orderPayload.totalAmount
+        );
+        const waUrl = `https://wa.me/923054590070?text=${encodeURIComponent(waText)}`;
+
+        cart = [];
+        localStorage.removeItem("cart_mnazfabrics_v2");
+        updateCartBadge();
+        renderCart();
+
+        const shownInline = renderOrderConfirmedState(orderPayload, waUrl, firebaseSynced);
+        if (!shownInline) {
+            closeCheckout();
+            closeCartModal();
+            window.open(waUrl, "_blank", "noopener,noreferrer");
+        }
+
+        showToastNotification(`Order ${orderPayload.orderNumber} placed successfully!`);
+    } catch (err) {
+        console.warn("Order submission error:", err);
+        showToastNotification("Unable to complete order right now. Please try again or order on WhatsApp.");
+    } finally {
+        window.__mnazOrderSubmitting = false;
+        if (placeBtn) {
+            placeBtn.disabled = false;
+            placeBtn.innerHTML = origPlaceHtml;
+        }
+        if (waBtn) waBtn.disabled = false;
+    }
 }
 
 async function submitWhatsAppCartOrder() {
+    if (window.__mnazOrderSubmitting) return;
     if (cart.length === 0) {
         showToastNotification("Your shopping bag is empty. Please add an item first.");
         return;
     }
 
-    const { orderPayload, rawDetails } = await createAndSaveOrderFromCart();
-    const waText = buildOrderWhatsAppMessage(
-        orderPayload.orderNumber,
-        rawDetails,
-        orderPayload.items,
-        orderPayload.subtotal,
-        orderPayload.deliveryCharges,
-        orderPayload.totalAmount
-    );
-    const waUrl = `https://wa.me/923054590070?text=${encodeURIComponent(waText)}`;
-
-    cart = [];
-    localStorage.removeItem("cart_mnazfabrics_v2");
-    updateCartBadge();
-    renderCart();
-
-    const popup = window.open(waUrl, "_blank", "noopener,noreferrer");
-    if (!popup) {
-        window.location.href = waUrl;
+    const placeBtn = document.querySelector(".checkout-btn-place");
+    const waBtn = document.querySelector(".checkout-btn-wa");
+    const origWaHtml = waBtn ? waBtn.innerHTML : "Order on WhatsApp";
+    window.__mnazOrderSubmitting = true;
+    if (waBtn) {
+        waBtn.disabled = true;
+        waBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving & Opening WhatsApp...';
     }
-    showToastNotification(`Order ${orderPayload.orderNumber} ready on WhatsApp!`);
+    if (placeBtn) placeBtn.disabled = true;
+
+    try {
+        const { orderPayload, rawDetails, firebaseSynced } = await createAndSaveOrderFromCart();
+        const waText = buildOrderWhatsAppMessage(
+            orderPayload.orderNumber,
+            rawDetails,
+            orderPayload.items,
+            orderPayload.subtotal,
+            orderPayload.deliveryCharges,
+            orderPayload.totalAmount
+        );
+        const waUrl = `https://wa.me/923054590070?text=${encodeURIComponent(waText)}`;
+
+        cart = [];
+        localStorage.removeItem("cart_mnazfabrics_v2");
+        updateCartBadge();
+        renderCart();
+
+        renderOrderConfirmedState(orderPayload, waUrl, firebaseSynced, "Opening WhatsApp chat with your order details.");
+        const popup = window.open(waUrl, "_blank", "noopener,noreferrer");
+        if (!popup && !document.getElementById("checkout-confirmed-box")) {
+            window.location.href = waUrl;
+        }
+        showToastNotification(`Order ${orderPayload.orderNumber} saved & ready on WhatsApp!`);
+    } catch (err) {
+        console.warn("WhatsApp order submission error:", err);
+        showToastNotification("Unable to save order right now. Please try again.");
+    } finally {
+        window.__mnazOrderSubmitting = false;
+        if (waBtn) {
+            waBtn.disabled = false;
+            waBtn.innerHTML = origWaHtml;
+        }
+        if (placeBtn) placeBtn.disabled = false;
+    }
 }
 
 // --- 9. CONTACT FORM TO WHATSAPP ---
@@ -1875,70 +1970,117 @@ function setupFaqAccordion() {
 // --- 11. CUSTOMER TESTIMONIALS & DEDICATED REVIEWS ---
 const DEFAULT_STORE_REVIEWS = [
     {
+        id: "rev-default-1",
         name: "Ayesha Tariq",
         city: "Lahore",
         category: "Unstitched",
         rating: 5,
+        isDefault: true,
         text: "Ordered two embroidered unstitched suits via WhatsApp. The fabric texture is genuinely breathable and matches the gallery photos exactly."
     },
     {
+        id: "rev-default-2",
         name: "Fatima Sohail",
         city: "Islamabad",
         category: "Stitched",
         rating: 5,
+        isDefault: true,
         text: "Very smooth experience on 0305-4590070. My parcel arrived neatly packed in 3 days and the stitching finish feels boutique-grade."
     },
     {
+        id: "rev-default-3",
         name: "Hina Mansoor",
         city: "Karachi",
         category: "3-Piece",
         rating: 5,
+        isDefault: true,
         text: "Great variety of seasonal jacquard and lawn prints at fair prices. Their team responded promptly with fabric measurements and confirmed my COD order."
     },
     {
+        id: "rev-default-4",
         name: "Sana Khalid",
         city: "Faisalabad",
         category: "2-Piece",
         rating: 5,
+        isDefault: true,
         text: "Soft cotton 2-piece suits hold color even after multiple washes. Already placed my third family order with M-Naz Collection."
     },
     {
+        id: "rev-default-5",
         name: "Zainab Waqar",
         city: "Multan",
         category: "Unstitched",
         rating: 5,
+        isDefault: true,
         text: "Consistent fabric weight and crisp festive embroidery. Reliable Cash on Delivery service and transparent pricing without hidden charges."
     },
     {
-        name: "Bilal Ahmed",
+        id: "rev-default-6",
+        name: "Nadia Farooq",
         city: "Rawalpindi",
-        category: "Men",
+        category: "3-Piece",
         rating: 5,
-        text: "Purchased wash-and-wear and soft cotton suits from the Men collection. Clean drape and very comfortable for daily wear."
+        isDefault: true,
+        text: "Loved the festive 3-piece lawn collection. Fast dispatch across Pakistan and responsive customer care on WhatsApp."
     }
 ];
 
+function escapeReviewHtml(str) {
+    return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 function getStoreReviews() {
-    try {
-        const saved = JSON.parse(localStorage.getItem("mnaz_v2_reviews") || "null");
-        if (Array.isArray(saved) && saved.length > 0) return saved;
-    } catch (_) {}
-    return [...DEFAULT_STORE_REVIEWS];
+    const deletedSet = new Set(Array.isArray(window.deletedReviewIds) ? window.deletedReviewIds : []);
+    let storedList = Array.isArray(window.allReviews) ? window.allReviews : [];
+    if (storedList.length === 0) {
+        try {
+            const parsed = JSON.parse(localStorage.getItem("mnaz_v2_reviews") || "null");
+            if (Array.isArray(parsed)) storedList = parsed;
+        } catch (_) {}
+    }
+
+    const merged = [];
+    const seenIds = new Set();
+
+    storedList.forEach((r, idx) => {
+        if (!r || !r.name || !r.text) return;
+        const rid = r.id || `rev-local-${idx}-${(r.createdAt || 0)}`;
+        if (deletedSet.has(rid) || seenIds.has(rid)) return;
+        seenIds.add(rid);
+        merged.push({ ...r, id: rid });
+    });
+
+    DEFAULT_STORE_REVIEWS.forEach((def) => {
+        if (deletedSet.has(def.id) || seenIds.has(def.id)) return;
+        seenIds.add(def.id);
+        merged.push({ ...def });
+    });
+
+    return merged;
 }
 
 function buildReviewCardHtml(r) {
     const stars = Math.max(1, Math.min(5, Number(r.rating) || 5));
     const starsHtml = Array.from({ length: stars }, () => '<i class="fa-solid fa-star"></i>').join("");
+    const safeName = escapeReviewHtml(r.name);
+    const safeCity = escapeReviewHtml(r.city);
+    const safeCategory = escapeReviewHtml(r.category || "Verified Customer");
+    const safeText = escapeReviewHtml(r.text);
     return `
     <article class="testimonial-card">
         <div>
             <div class="testimonial-stars" aria-label="${stars} out of 5 stars">${starsHtml}</div>
-            <p class="testimonial-quote">"${r.text}"</p>
+            <p class="testimonial-quote">"${safeText}"</p>
         </div>
         <div class="testimonial-author">
             <div>
-                <strong>${r.name}</strong>
-                <span>${r.city ? r.city + " · " : ""}${r.category || "Verified Customer"}</span>
+                <strong>${safeName}</strong>
+                <span>${safeCity ? safeCity + " · " : ""}${safeCategory}</span>
             </div>
             <span style="font-size:11px; color:#16A34A; font-weight:600;">Verified</span>
         </div>
@@ -1980,8 +2122,12 @@ function filterReviewsPage(cat, btnEl) {
     renderStoreReviews(cat);
 }
 
-function submitCustomerReview(event) {
+async function submitCustomerReview(event) {
     if (event) event.preventDefault();
+    const form = event && event.target ? event.target : null;
+    const submitBtn = form ? form.querySelector('button[type="submit"]') : null;
+    const origBtnHtml = submitBtn ? submitBtn.innerHTML : "Publish Review";
+
     const name = (document.getElementById("rev-name")?.value || "").trim();
     const city = (document.getElementById("rev-city")?.value || "").trim();
     const category = document.getElementById("rev-category")?.value || "Unstitched";
@@ -1993,17 +2139,156 @@ function submitCustomerReview(event) {
         return;
     }
 
-    const current = getStoreReviews();
-    current.unshift({ name, city: city || "Pakistan", category, rating, text, createdAt: Date.now() });
-    localStorage.setItem("mnaz_v2_reviews", JSON.stringify(current));
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Publishing...';
+    }
+
+    const reviewId = "rev-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+    const createdAt = Date.now();
+    const cloudPayload = {
+        id: reviewId,
+        name,
+        city: city || "Pakistan",
+        category,
+        rating,
+        text,
+        createdAt
+    };
+
+    const firestoreDb = window.db || (typeof db !== "undefined" ? db : null);
+    const reviewsCol = typeof REVIEWS_COLLECTION !== "undefined" ? REVIEWS_COLLECTION : (window.REVIEWS_COLLECTION || "mnaz_reviews");
+    let syncedToCloud = false;
+
+    if (firestoreDb) {
+        try {
+            await firestoreDb.collection(reviewsCol).doc(reviewId).set(cloudPayload);
+            syncedToCloud = true;
+        } catch (err) {
+            console.warn("Customer review Firestore notice:", err && err.message ? err.message : err);
+        }
+    }
+
+    window.allReviews = Array.isArray(window.allReviews) ? window.allReviews : [];
+    window.allReviews.unshift({
+        ...cloudPayload,
+        syncedToCloud,
+        localOnly: !syncedToCloud
+    });
+    localStorage.setItem("mnaz_v2_reviews", JSON.stringify(window.allReviews));
 
     if (document.getElementById("rev-name")) document.getElementById("rev-name").value = "";
     if (document.getElementById("rev-city")) document.getElementById("rev-city").value = "";
     if (document.getElementById("rev-text")) document.getElementById("rev-text").value = "";
 
+    document.querySelectorAll(".review-filter-chip").forEach((b, i) => b.classList.toggle("active", i === 0));
     renderStoreReviews("All");
-    showToastNotification("Thank you! Your review has been published.");
+    if (typeof isAdminVisible === "function" && isAdminVisible()) renderAdminReviewsList();
+
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origBtnHtml;
+    }
+
+    showToastNotification(
+        syncedToCloud
+            ? "Thank you! Your review has been published."
+            : "Thank you! Your review has been published on this browser."
+    );
 }
+
+function renderAdminReviewsList() {
+    const container = document.getElementById("admin-reviews-list");
+    if (!container) return;
+
+    const reviews = getStoreReviews();
+    if (reviews.length === 0) {
+        container.innerHTML = `<p style="text-align:center; color:var(--text-dim); padding:24px;">No customer reviews found.</p>`;
+        return;
+    }
+
+    container.innerHTML = reviews
+        .map((r) => {
+            const safeId = escapeReviewHtml(r.id);
+            const safeName = escapeReviewHtml(r.name);
+            const safeCity = escapeReviewHtml(r.city || "Pakistan");
+            const safeCategory = escapeReviewHtml(r.category || "General");
+            const safeText = escapeReviewHtml(r.text);
+            const stars = Math.max(1, Math.min(5, Number(r.rating) || 5));
+            const starsStr = "★".repeat(stars) + "☆".repeat(5 - stars);
+            const dateStr = r.createdAt ? new Date(r.createdAt).toLocaleDateString("en-PK", { year: "numeric", month: "short", day: "numeric" }) : "Featured";
+            const sourceBadge = r.isDefault
+                ? `<span style="font-size:10.5px; padding:2px 8px; border-radius:4px; background:#F3F4F6; color:#4B5563; font-weight:600;">Featured</span>`
+                : r.syncedToCloud
+                    ? `<span style="font-size:10.5px; padding:2px 8px; border-radius:4px; background:#DCFCE7; color:#166534; font-weight:600;">Cloud Synced</span>`
+                    : `<span style="font-size:10.5px; padding:2px 8px; border-radius:4px; background:#FEF3C7; color:#92400E; font-weight:600;">Saved Locally</span>`;
+
+            return `
+            <div style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap;">
+                <div style="flex:1; min-width:220px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                        <strong style="font-size:14px; color:var(--text-main);">${safeName}</strong>
+                        <span style="font-size:12px; color:var(--text-dim);">${safeCity} · ${safeCategory}</span>
+                        ${sourceBadge}
+                    </div>
+                    <div style="font-size:12px; color:#D4AF37; margin-bottom:6px; letter-spacing:1px;">
+                        ${starsStr} <span style="color:var(--text-dim); letter-spacing:0; margin-left:6px;">${dateStr}</span>
+                    </div>
+                    <p style="font-size:13px; color:var(--text-muted); line-height:1.5; margin:0;">"${safeText}"</p>
+                </div>
+                <div>
+                    <button type="button" class="btn-mini" onclick="deleteCustomerReview('${safeId}')" style="color:var(--danger); border:1px solid rgba(220,38,38,0.28); padding:7px 12px; font-size:11.5px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;" title="Delete Review">
+                        <i class="fa-solid fa-trash"></i> Delete
+                    </button>
+                </div>
+            </div>`;
+        })
+        .join("");
+}
+
+async function deleteCustomerReview(reviewId) {
+    if (!reviewId) return;
+    if (!confirm("Delete this customer review? This will remove it from the storefront.")) {
+        return;
+    }
+
+    window.deletedReviewIds = Array.isArray(window.deletedReviewIds) ? window.deletedReviewIds : [];
+    if (!window.deletedReviewIds.includes(reviewId)) {
+        window.deletedReviewIds.push(reviewId);
+        localStorage.setItem("mnaz_v2_deleted_reviews", JSON.stringify(window.deletedReviewIds));
+    }
+
+    window.allReviews = (window.allReviews || []).filter((r) => r && r.id !== reviewId);
+    localStorage.setItem("mnaz_v2_reviews", JSON.stringify(window.allReviews));
+
+    const firestoreDb = window.db || (typeof db !== "undefined" ? db : null);
+    const reviewsCol = typeof REVIEWS_COLLECTION !== "undefined" ? REVIEWS_COLLECTION : (window.REVIEWS_COLLECTION || "mnaz_reviews");
+    let cloudDeleted = false;
+
+    if (firestoreDb && !String(reviewId).startsWith("rev-default-")) {
+        try {
+            await firestoreDb.collection(reviewsCol).doc(reviewId).delete();
+            cloudDeleted = true;
+        } catch (err) {
+            console.warn("Firestore review delete notice:", err && err.message ? err.message : err);
+        }
+    }
+
+    renderAdminReviewsList();
+    renderStoreReviews("All");
+    showToastNotification(
+        cloudDeleted
+            ? "Customer review deleted from Firebase and storefront."
+            : "Customer review removed from storefront."
+    );
+}
+
+window.onReviewsUpdated = function () {
+    renderStoreReviews("All");
+    if (typeof isAdminVisible === "function" && isAdminVisible()) {
+        renderAdminReviewsList();
+    }
+};
 
 // --- 12. SIMPLE SECURE ADMIN LOGIN & FULL ADMIN DASHBOARD ---
 function openAdminModal() {
@@ -2042,6 +2327,7 @@ function refreshAllAdminViews() {
     renderAdminCustomersTable();
     renderAdminInventoryTable();
     renderAdminOffersTable();
+    renderAdminReviewsList();
     populateAdminSiteSettingsForm();
 }
 
@@ -3401,6 +3687,9 @@ service cloud.firestore {
     match /mnaz_orders/{orderId} {
       allow read, write: if true;
     }
+    match /mnaz_reviews/{reviewId} {
+      allow read, write: if true;
+    }
   }
 }`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -3964,5 +4253,34 @@ window.toggleHeaderSearch = toggleHeaderSearch;
 window.openProductPage = openProductPage;
 window.filterReviewsPage = filterReviewsPage;
 window.submitCustomerReview = submitCustomerReview;
+window.deleteCustomerReview = deleteCustomerReview;
+window.renderAdminReviewsList = renderAdminReviewsList;
 window.submitWhatsAppCartOrder = submitWhatsAppCartOrder;
+window.submitOrder = submitOrder;
 window.renderCheckoutPage = renderCheckoutPage;
+window.openCartCheckout = openCartCheckout;
+window.closeCheckout = closeCheckout;
+window.openCartModal = openCartModal;
+window.closeCartModal = closeCartModal;
+window.addToCart = addToCart;
+window.buyNow = buyNow;
+window.changeQty = changeQty;
+window.removeFromCart = removeFromCart;
+window.openMenu = openMenu;
+window.closeMenu = closeMenu;
+window.goToCategory = goToCategory;
+window.filterShop = filterShop;
+window.resetCollectionFilters = resetCollectionFilters;
+window.handleSearchInput = handleSearchInput;
+window.handleSortChange = handleSortChange;
+window.handleSecondaryFilterChange = handleSecondaryFilterChange;
+window.submitContactForm = submitContactForm;
+window.orderProductOnWhatsApp = orderProductOnWhatsApp;
+window.orderCurrentProductOnWhatsApp = orderCurrentProductOnWhatsApp;
+window.switchAdminTab = switchAdminTab;
+window.openAdminModal = openAdminModal;
+window.closeAdminModal = closeAdminModal;
+window.openFirestoreRulesModal = openFirestoreRulesModal;
+window.closeFirestoreRulesModal = closeFirestoreRulesModal;
+window.copyFirestoreRulesToClipboard = copyFirestoreRulesToClipboard;
+window.testFirestoreConnection = testFirestoreConnection;

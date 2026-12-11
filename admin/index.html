@@ -144,6 +144,9 @@
                     <button type="button" class="admin-tab-btn" onclick="switchAdminTab('offers', this)">
                         <i class="fa-solid fa-percent"></i> Discounts / Offers
                     </button>
+                    <button type="button" class="admin-tab-btn" onclick="switchAdminTab('reviews', this)">
+                        <i class="fa-solid fa-star"></i> Reviews
+                    </button>
                     <button type="button" class="admin-tab-btn" onclick="switchAdminTab('settings', this)">
                         <i class="fa-solid fa-sliders"></i> Website Settings
                     </button>
@@ -499,6 +502,19 @@
                         </button>
                     </div>
                 </div>
+
+                <!-- TAB 9: CUSTOMER REVIEWS MODERATION -->
+                <div id="admin-pane-reviews" class="admin-section-pane">
+                    <div class="admin-box">
+                        <h3 style="margin-bottom:14px; color:var(--gold); font-size:20px; font-family:'Visby CF', 'Outfit', 'Plus Jakarta Sans', sans-serif; font-weight:700;">
+                            <i class="fa-solid fa-star"></i> Customer Reviews Moderation
+                        </h3>
+                        <p style="font-size:12.5px; color:var(--text-dim); margin-bottom:16px;">
+                            View customer reviews submitted on the storefront and delete inappropriate or unwanted reviews.
+                        </p>
+                        <div id="admin-reviews-list"></div>
+                    </div>
+                </div>
             </div>
         </div>
     </main>
@@ -542,6 +558,9 @@ service cloud.firestore {
       allow read, write: if true;
     }
     match /mnaz_orders/{orderId} {
+      allow read, write: if true;
+    }
+    match /mnaz_reviews/{reviewId} {
       allow read, write: if true;
     }
   }
