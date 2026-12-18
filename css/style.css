@@ -289,7 +289,9 @@ textarea:focus-visible {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 12px;
     text-decoration: none;
+    transform: translateX(-10px);
 }
 .header-logo-frame {
     width: 58px;
@@ -310,6 +312,32 @@ textarea:focus-visible {
     height: 100%;
     object-fit: cover;
     display: block;
+}
+.header-brand-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    text-align: left;
+    white-space: nowrap;
+    line-height: 1;
+}
+.header-brand-name {
+    font-family: 'Cormorant Garamond', var(--font-display), Georgia, serif;
+    font-size: 25px;
+    font-weight: 700;
+    color: #FFFFFF;
+    letter-spacing: 0.7px;
+    line-height: 0.96;
+}
+.header-brand-sub {
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 500;
+    color: #E6C66A;
+    letter-spacing: 2.3px;
+    line-height: 1.15;
+    margin-top: 3px;
 }
 .header-logo-link:hover .header-logo-frame {
     transform: scale(1.03);

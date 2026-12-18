@@ -109,9 +109,16 @@
         width: 32px;
         height: 32px;
     }
+    .header-logo-link {
+        gap: 0;
+        transform: none;
+    }
     .header-logo-frame {
         width: 46px;
         height: 46px;
+    }
+    .header-brand-text {
+        display: none;
     }
     .header-top-right {
         gap: 4px;
