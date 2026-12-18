@@ -2509,7 +2509,7 @@ async function saveCategory() {
         let imageUrl = urlInput || currentCatImage;
         if (fileInput || pendingCatFile) {
             const fileToUpload = fileInput || pendingCatFile;
-            imageUrl = await uploadImageToImgBB(fileToUpload);
+            imageUrl = await uploadImageToImgBB(fileToUpload, { maxFallbackChars: 240000 });
         }
         if (!imageUrl) {
             imageUrl = "https://i.postimg.cc/jSvx9tgB/Whats-App-Image-2026-09-27-at-1-13-14-PM.jpg";
@@ -2762,19 +2762,24 @@ async function saveData() {
     const loader = document.getElementById("loader");
 
     try {
-        // 3. Upload Pending Files to ImgBB via the ImgBB API
+        // 3. Upload Pending Files (ImgBB primary, with automatic compressed Firebase fallback)
+        let usedFallbackImage = false;
         if (pendingUploadFiles.length > 0) {
             const total = pendingUploadFiles.length;
+            const existingChars = JSON.stringify(currentEditingImages).length;
+            const perImageBudget = Math.max(70000, Math.floor((740000 - existingChars) / Math.max(1, total)));
+
             for (let i = 0; i < total; i++) {
                 const item = pendingUploadFiles[i];
                 if (saveBtn) {
-                    saveBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading image ${i + 1} of ${total} to ImgBB...`;
+                    saveBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Processing &amp; uploading image ${i + 1} of ${total}...`;
                 }
-                const hostedUrl = await uploadImageToImgBB(item.file);
+                const hostedUrl = await uploadImageToImgBB(item.file, { maxFallbackChars: perImageBudget });
                 if (hostedUrl) {
+                    if (hostedUrl.startsWith("data:image/")) usedFallbackImage = true;
                     currentEditingImages.push(hostedUrl);
                 } else {
-                    throw new Error(`ImgBB upload failed for photo ${i + 1}.`);
+                    throw new Error(`Image upload failed for photo ${i + 1}.`);
                 }
                 try {
                     URL.revokeObjectURL(item.previewUrl);
@@ -2867,14 +2872,20 @@ async function saveData() {
             window.allProducts.unshift(payload);
         }
 
-        localStorage.setItem("mnaz_v2_products", JSON.stringify(window.allProducts));
+        try {
+            localStorage.setItem("mnaz_v2_products", JSON.stringify(window.allProducts));
+        } catch (_) {}
 
         // 7. Refresh storefront and admin views immediately
         window.onStoreDataUpdated();
         clearProductForm();
 
         if (savedToFirebase) {
-            showToastNotification(`Product "${payload.name}" uploaded to ImgBB and saved to Firebase!`);
+            showToastNotification(
+                usedFallbackImage
+                    ? `Product "${payload.name}" saved directly to Firebase!`
+                    : `Product "${payload.name}" uploaded to ImgBB and saved to Firebase!`
+            );
         } else if (firebaseErr) {
             showToastNotification(`Product saved locally! Firebase note: ${firebaseErr.message}`);
         } else {
@@ -3573,22 +3584,27 @@ async function testImgBBApiKey() {
     showToastNotification("Testing ImgBB API Key connection...");
 
     try {
-        const fd = new FormData();
+        const body = new URLSearchParams();
+        body.set("key", key);
         // 1x1 GIF
-        fd.append("image", "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
-        const res = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(key)}`, {
+        body.set("image", "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+        const res = await fetch("https://api.imgbb.com/1/upload", {
             method: "POST",
-            body: fd
+            body
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data = null;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {}
         if (data && data.success) {
             showToastNotification("ImgBB API Key is fully active and working!");
         } else {
-            const err = (data && data.error && data.error.message) || res.statusText;
-            showToastNotification("ImgBB Test Failed: " + err);
+            const err = (data && data.error && data.error.message) || res.statusText || `HTTP ${res.status}`;
+            showToastNotification(`ImgBB unavailable (${err}). Built-in direct Firebase backup upload is active!`);
         }
     } catch (e) {
-        showToastNotification("ImgBB Connection Error: " + e.message);
+        showToastNotification(`ImgBB unreachable (${e.message}). Built-in direct Firebase backup upload is active!`);
     }
 }
 

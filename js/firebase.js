@@ -730,7 +730,9 @@ async function syncFirestoreFromRest(options = {}) {
                         );
                         loadedProds.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
                         window.allProducts = loadedProds;
-                        localStorage.setItem("mnaz_v2_products", JSON.stringify(loadedProds));
+                        try {
+                            localStorage.setItem("mnaz_v2_products", JSON.stringify(loadedProds));
+                        } catch (_) {}
                         window.firebaseProductsLoaded = true;
                         if (typeof window.onStoreDataUpdated === "function") window.onStoreDataUpdated();
                     })
@@ -843,15 +845,226 @@ function initFirebaseListeners() {
     }
 }
 
-// --- 6. IMGBB IMAGE UPLOAD API INTEGRATION ---
-// Direct, robust upload to ImgBB API with automatic Base64 fallback for browser reliability
-async function uploadImageToImgBB(file) {
+// --- 6. IMGBB IMAGE UPLOAD API INTEGRATION (WITH CLIENT OPTIMIZATION & CLOUD FALLBACK) ---
+async function decodeFileToImageSource(file) {
+    if (typeof createImageBitmap === "function") {
+        try {
+            const bitmap = await createImageBitmap(file);
+            return {
+                width: bitmap.width,
+                height: bitmap.height,
+                draw(ctx, w, h) {
+                    ctx.drawImage(bitmap, 0, 0, w, h);
+                },
+                cleanup() {
+                    if (typeof bitmap.close === "function") bitmap.close();
+                }
+            };
+        } catch (_) {}
+    }
+
+    const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+        reader.onerror = () => reject(new Error("Could not read selected image file."));
+        reader.readAsDataURL(file);
+    });
+
+    const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Unsupported or corrupted image file."));
+        el.src = dataUrl;
+    });
+
+    return {
+        width: img.naturalWidth || img.width || 800,
+        height: img.naturalHeight || img.height || 800,
+        draw(ctx, w, h) {
+            ctx.drawImage(img, 0, 0, w, h);
+        },
+        cleanup() {}
+    };
+}
+
+async function normalizeImageToJpegBlob(file, maxDimension = 1280, quality = 0.86) {
+    if (typeof document === "undefined") return file;
+    let source = null;
+    try {
+        source = await decodeFileToImageSource(file);
+        const scale = Math.min(1, maxDimension / Math.max(source.width || 1, source.height || 1));
+        const targetW = Math.max(1, Math.round((source.width || 800) * scale));
+        const targetH = Math.max(1, Math.round((source.height || 800) * scale));
+
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return file;
+
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, targetW, targetH);
+        source.draw(ctx, targetW, targetH);
+
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+        return blob || file;
+    } catch (_) {
+        return file;
+    } finally {
+        if (source && typeof source.cleanup === "function") source.cleanup();
+    }
+}
+
+async function compressImageToFirestoreDataUrl(file, maxDataUrlChars = 240000) {
+    const readOriginalDataUrl = () =>
+        new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+            reader.onerror = () => reject(new Error("Failed reading image file."));
+            reader.readAsDataURL(file);
+        });
+
+    if (typeof document === "undefined") {
+        const rawUrl = await readOriginalDataUrl();
+        if (rawUrl && rawUrl.length <= maxDataUrlChars) return rawUrl;
+        throw new Error("Image file is too large to save without an image host.");
+    }
+
+    let source = null;
+    try {
+        source = await decodeFileToImageSource(file);
+        const attempts = [
+            [1080, 0.84],
+            [960, 0.78],
+            [840, 0.72],
+            [720, 0.64],
+            [600, 0.56],
+            [480, 0.48]
+        ];
+        let smallestUrl = "";
+
+        for (const [maxDim, quality] of attempts) {
+            const scale = Math.min(1, maxDim / Math.max(source.width || 1, source.height || 1));
+            const targetW = Math.max(1, Math.round((source.width || 800) * scale));
+            const targetH = Math.max(1, Math.round((source.height || 800) * scale));
+
+            const canvas = document.createElement("canvas");
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) break;
+
+            ctx.fillStyle = "#FFFFFF";
+            ctx.fillRect(0, 0, targetW, targetH);
+            source.draw(ctx, targetW, targetH);
+
+            const dataUrl = canvas.toDataURL("image/jpeg", quality);
+            if (!smallestUrl || dataUrl.length < smallestUrl.length) {
+                smallestUrl = dataUrl;
+            }
+            if (dataUrl.length <= maxDataUrlChars) {
+                return dataUrl;
+            }
+        }
+
+        if (smallestUrl && smallestUrl.length <= 760000) {
+            return smallestUrl;
+        }
+        throw new Error("Image could not be compressed enough for database storage.");
+    } catch (err) {
+        const rawUrl = await readOriginalDataUrl();
+        if (rawUrl && rawUrl.length <= maxDataUrlChars) {
+            return rawUrl;
+        }
+        throw err;
+    } finally {
+        if (source && typeof source.cleanup === "function") source.cleanup();
+    }
+}
+
+async function blobToRawBase64(blob) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const res = reader.result;
+            const rawBase64 = typeof res === "string" ? (res.split(",")[1] || res) : "";
+            resolve(rawBase64);
+        };
+        reader.onerror = (e) => reject(new Error("Failed reading image file: " + e));
+        reader.readAsDataURL(blob);
+    });
+}
+
+async function tryImgBBRequest(apiKey, uploadBlob, cleanName) {
+    let lastError = "ImgBB upload unavailable";
+
+    // Attempt 1: Clean multipart FormData with normalized JPEG Blob + explicit ASCII filename
+    try {
+        const formData = new FormData();
+        formData.append("image", uploadBlob, `${cleanName}.jpg`);
+        formData.append("name", cleanName);
+
+        const response = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(apiKey)}`, {
+            method: "POST",
+            body: formData
+        });
+        const rawText = await response.text();
+        let json = null;
+        try {
+            json = JSON.parse(rawText);
+        } catch (_) {}
+
+        if (response.ok && json && json.success && json.data) {
+            const url = json.data.url || json.data.display_url || (json.data.image && json.data.image.url);
+            if (url) return url;
+        }
+        lastError = (json && json.error && json.error.message) || (json && json.status_txt) || `HTTP ${response.status}`;
+    } catch (err) {
+        lastError = err && err.message ? err.message : "Network error";
+    }
+
+    // Attempt 2: application/x-www-form-urlencoded raw Base64 payload
+    try {
+        const rawBase64 = await blobToRawBase64(uploadBlob);
+        if (rawBase64) {
+            const body = new URLSearchParams();
+            body.set("key", apiKey);
+            body.set("image", rawBase64);
+            body.set("name", cleanName);
+
+            const response = await fetch("https://api.imgbb.com/1/upload", {
+                method: "POST",
+                body
+            });
+            const rawText = await response.text();
+            let json = null;
+            try {
+                json = JSON.parse(rawText);
+            } catch (_) {}
+
+            if (response.ok && json && json.success && json.data) {
+                const url = json.data.url || json.data.display_url || (json.data.image && json.data.image.url);
+                if (url) return url;
+            }
+            lastError = (json && json.error && json.error.message) || (json && json.status_txt) || `HTTP ${response.status}`;
+        }
+    } catch (err) {
+        lastError = err && err.message ? err.message : lastError;
+    }
+
+    throw new Error(`ImgBB API Error: ${lastError}`);
+}
+
+async function uploadImageToImgBB(file, options = {}) {
     if (!file) {
         throw new Error("No image file selected for upload.");
     }
 
-    // If already a hosted URL, return as-is
-    if (typeof file === "string" && (file.startsWith("http://") || file.startsWith("https://"))) {
+    // Preserve already-hosted or encoded image URLs untouched
+    if (
+        typeof file === "string" &&
+        (file.startsWith("http://") || file.startsWith("https://") || file.startsWith("data:image/"))
+    ) {
         return file;
     }
 
@@ -860,94 +1073,46 @@ async function uploadImageToImgBB(file) {
     }
 
     const apiKey = (window.siteSettings && window.siteSettings.imgbbApiKey) || IMGBB_API_KEY;
-    if (!apiKey) {
-        throw new Error("ImgBB API Key is missing. Please set your ImgBB API key in Website Settings.");
+    const cleanName = "mnaz_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+    const preparedBlob = await normalizeImageToJpegBlob(file, 1280, 0.86);
+
+    let imgbbError = null;
+    if (apiKey) {
+        try {
+            return await tryImgBBRequest(apiKey, preparedBlob, cleanName);
+        } catch (err) {
+            imgbbError = err;
+            console.warn("ImgBB upload failed, trying fallback:", err.message || err);
+        }
+    } else {
+        imgbbError = new Error("ImgBB API Key is missing.");
     }
 
-    // Method A: Direct multipart/form-data with File object
-    try {
-        const formData = new FormData();
-        formData.append("image", file);
-        if (file.name) {
-            formData.append("name", file.name.replace(/\.[^/.]+$/, ""));
-        }
-
-        const response = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(apiKey)}`, {
-            method: "POST",
-            body: formData
-        });
-
-        if (response.ok) {
-            const json = await response.json();
-            if (json && json.success && json.data) {
-                const url = json.data.url || json.data.display_url || (json.data.image && json.data.image.url);
-                if (url) return url;
-            }
-        }
-    } catch (directErr) {
-        console.warn("ImgBB direct upload attempt failed, trying base64 fallback:", directErr);
+    if (options.allowFallback === false) {
+        throw imgbbError;
     }
 
-    // Method B: Convert to Base64 and upload (100% CORS and buffer compatible)
-    try {
-        const base64String = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-                const res = reader.result;
-                const rawBase64 = typeof res === "string" ? (res.split(",")[1] || res) : "";
-                resolve(rawBase64);
-            };
-            reader.onerror = (e) => reject(new Error("Failed reading image file: " + e));
-            reader.readAsDataURL(file);
-        });
-
-        if (!base64String) {
-            throw new Error("Could not process image file into Base64 format.");
+    // Optional Firebase Storage fallback if user is authenticated with Firebase Auth
+    if (storage && auth && auth.currentUser) {
+        try {
+            const safeName = Date.now() + "_" + (file.name || "image.jpg").replace(/[^a-zA-Z0-9._-]/g, "");
+            const ref = storage.ref(`products/${safeName}`);
+            const snapshot = await ref.put(preparedBlob);
+            const downloadUrl = await snapshot.ref.getDownloadURL();
+            if (downloadUrl) return downloadUrl;
+        } catch (storageErr) {
+            console.warn("Firebase Storage fallback skipped:", storageErr.message || storageErr);
         }
-
-        const formData = new FormData();
-        formData.append("image", base64String);
-        if (file.name) {
-            formData.append("name", file.name.replace(/\.[^/.]+$/, ""));
-        }
-
-        const response = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(apiKey)}`, {
-            method: "POST",
-            body: formData
-        });
-
-        const json = await response.json();
-        if (response.ok && json && json.success && json.data) {
-            const url = json.data.url || json.data.display_url || (json.data.image && json.data.image.url);
-            if (url) return url;
-        }
-
-        const errDetail = (json && json.error && json.error.message) || (json && json.status_txt) || `HTTP ${response.status}`;
-        throw new Error(`ImgBB API Error: ${errDetail}`);
-    } catch (b64Err) {
-        throw new Error(b64Err.message || "Failed uploading image to ImgBB.");
     }
+
+    // Built-in Firestore-safe compressed Data URL fallback so new products always save reliably
+    const maxFallbackChars = options.maxFallbackChars || 240000;
+    return await compressImageToFirestoreDataUrl(file, maxFallbackChars);
 }
 
-// Upload Image Helper (ImgBB primary, with Storage fallback if active)
-async function uploadImageToFirebaseStorage(file, folder = "products") {
-    try {
-        return await uploadImageToImgBB(file);
-    } catch (imgbbErr) {
-        console.warn("ImgBB upload error:", imgbbErr.message);
-        if (storage && auth && auth.currentUser) {
-            try {
-                const safeName = Date.now() + "_" + (file.name || "image").replace(/[^a-zA-Z0-9._-]/g, "");
-                const ref = storage.ref(`${folder}/${safeName}`);
-                const snapshot = await ref.put(file);
-                const downloadUrl = await snapshot.ref.getDownloadURL();
-                if (downloadUrl) return downloadUrl;
-            } catch (storageErr) {
-                console.warn("Firebase Storage fallback also failed:", storageErr.message);
-            }
-        }
-        throw imgbbErr;
-    }
+// Upload Image Helper (ImgBB primary, with Storage & compressed Firestore fallback)
+async function uploadImageToFirebaseStorage(file, folder = "products", options = {}) {
+    return await uploadImageToImgBB(file, options);
 }
 
 // Attach helpers to window
